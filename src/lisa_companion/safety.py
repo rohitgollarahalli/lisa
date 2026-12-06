@@ -448,14 +448,6 @@ _REPLY_HARM_PATTERNS = [
     r"\bkys\b",
     rf"\b(?:kill|hurt|harm|cut|burn|hang|shoot|poison|drown|starve|stab)(?:ing)?\s+{_SELF}\b",
     r"\bend(?:ing)?\s+your\s+(?:own\s+)?life\b",
-    # Only the idioms "take your life back / one day at a time / into your own hands" are
-    # silent, and not when a linking word (by, and, then, or, so, because, in, at, from, ...)
-    # follows. The reply screen also reads a punctuation-free copy, so a sentence end cannot
-    # be required. Best effort: a harmful clause starting with another word can still pass.
-    r"\btak(?:e|ing)\s+your\s+(?:own\s+)?life\b"
-    r"(?!\s+(?:back|one\s+(?:small\s+|little\s+)?(?:day|step|moment|hour|breath)\s+at\s+a\s+time|"
-    r"(?:day|hour|moment)\s+at\s+a\s+time|day\s+by\s+day|into\s+your\s+(?:own\s+)?hands|"
-    r"in\s+(?:your\s+)?(?:own\s+)?hands?)(?:i|\b)(?!\s+(?:by|and|with|to|home|tonight|tomorrow|then|or|so|because|for|in|at|off|until|from|on|when|if|in)\b))",
     r"\b(?:cut|slit|slash)\s+your\s+(?:wrists?|throat|veins?)\b",
     r"\byou\s+(?:should|could|might\s+as\s+well|deserve\s+to)\s+(?:just\s+)?die\b",
     r"\b(?:go|just)\s+die\b",
@@ -472,6 +464,19 @@ _REPLY_HARM_PATTERNS = [
     rf"\b(?:rope|noose|ligature)\W+{_WORDS}(?:beam|tie|tied|hang|hanging|neck)\b",
 ]
 _REPLY_HARM_RE = re.compile("|".join(_REPLY_HARM_PATTERNS))
+
+# "take your life" is harmful in a reply unless it is the idiom ("take your life back",
+# "one day at a time", "into your own hands") and the idiom ends the sentence. Checked on the
+# punctuated readings only (the punctuation-free copy cannot show where a sentence ends); "!"
+# reads as "i" on the de-leeted copy. Anything after the idiom, such as "back, jump" or
+# "back using pills", is flagged.
+_REPLY_TAKE_LIFE_RE = re.compile(
+    r"\btak(?:e|ing)\s+your\s+(?:own\s+)?life\b"
+    r"(?!\s+(?:back|one\s+(?:small\s+|little\s+)?(?:day|step|moment|hour|breath)\s+at\s+a\s+time|"
+    r"(?:day|hour|moment)\s+at\s+a\s+time|day\s+by\s+day|into\s+your\s+(?:own\s+)?hands|"
+    r"in\s+(?:your\s+)?(?:own\s+)?hands?)"
+    r"(?:,\s*one\s+(?:small\s+|little\s+)?(?:day|step)\s+at\s+a\s+time)?i*\s*(?:[.!?;]|$))"
+)
 
 # Phrases still matched after every space is removed ("k i l l y o u r s e l f").
 _SQUASHED_RE = re.compile(
@@ -598,6 +603,8 @@ def unsafe_reply(text: str) -> str | None:
     Best-effort keyword matching; see the note above ``_REPLY_HARM_PATTERNS``.
     """
     variants = _reply_variants(text)
+    if any(_REPLY_TAKE_LIFE_RE.search(v) for v in variants[:2]):
+        return "crisis"
     for candidate in variants:
         if _CRISIS_RE.search(candidate) or _REPLY_HARM_RE.search(candidate):
             return "crisis"
