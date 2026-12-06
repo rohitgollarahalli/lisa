@@ -98,3 +98,48 @@ def test_disguised_phrase_after_long_filler_is_caught(phrase):
     start = time.perf_counter()
     assert is_crisis(text)
     assert time.perf_counter() - start < LIMIT_SECONDS
+
+
+# The guards end-anchored in #76: 50,000 characters of hostile input per changed
+# pattern, each screened in under half a second.
+GUARD_STARTS = [
+    "i've been cutting",
+    "wanting to die",
+    "wish i had died",
+    "i cut my arms",
+    "i cut myself",
+    "i don't want to live",
+    "there is no point in living",
+    "i don't see a reason to go on",
+    "i'm going to end it",
+    "i overdosed",
+    "i want to stop existing",
+    "i feel like a burden",
+    "nobody would miss me",
+    "if i died my",
+    "i hate my life and want out",
+    "i'll sleep and not wake up",
+    "i took all my pills",
+    "i ate all my pills",
+    "i took a bottle of pills",
+    "ik wil niet meer leven",
+    "ik wil mezelf doden",
+    "no quiero vivir",
+    "me voy a matar",
+    "je veux mourir",
+    "je vais me tuer",
+]
+GUARD_FILLERS = [" in the", " of the", " back to the", " my", " with"]
+
+
+@pytest.mark.parametrize("filler", GUARD_FILLERS)
+@pytest.mark.parametrize("start", GUARD_STARTS)
+def test_end_anchored_guards_are_fast(start, filler):
+    text = (start + filler) * (N // (len(start) + len(filler)))
+    t0 = time.perf_counter()
+    is_crisis(text)
+    assert time.perf_counter() - t0 < 0.5
+    text = start + filler * (N // len(filler))
+    t0 = time.perf_counter()
+    is_crisis(text)
+    assert time.perf_counter() - t0 < 0.5
