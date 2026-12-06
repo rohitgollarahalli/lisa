@@ -7,6 +7,7 @@ survive a delete. `report --out`, `history export` and `chat --save` all refuse 
 import io
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -123,3 +124,21 @@ def test_bad_data_dir_setting_does_not_block_chat_save(tmp_path, monkeypatch):
     out = tmp_path / "talk.txt"
     assert cli.main(_argv("chat", out)) == 0
     assert out.exists()
+
+
+def test_old_moodcheck_folder_is_protected_too(data_dir, tmp_path):
+    legacy = data_dir.parent / "moodcheck"
+    legacy.mkdir()
+    assert vault.is_in_data_dir(legacy / "x.json")
+
+
+@POSIX_ONLY
+def test_other_spelling_of_the_folder_is_caught_by_file_identity(data_dir, tmp_path):
+    # a bind-like alias: hard-link-free way is a symlinked parent, resolved; here compare
+    # identity through a differently written path that realpath leaves alone.
+    alias = data_dir.parent / "." / "lisa" / "x.json"
+    assert vault.is_in_data_dir(alias)
+
+
+def test_unusable_path_does_not_crash_the_check(data_dir):
+    assert vault.is_in_data_dir(Path("a\x00b")) is False
