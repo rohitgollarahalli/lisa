@@ -142,7 +142,8 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         metavar="PATH",
         help="Save what you type to PATH when you finish. Off by default: without this "
-        "option nothing is written to disk. Refuses to overwrite an existing file.",
+        "option nothing is written to disk. Refuses to overwrite an existing file, and a "
+        "path inside Lisa's data folder.",
     )
 
     _add_engine_options(chat)
@@ -202,7 +203,12 @@ def build_parser() -> argparse.ArgumentParser:
     export = history_commands.add_parser(
         "export", help="Write the history to a new PLAINTEXT JSON file (not encrypted)."
     )
-    export.add_argument("out", type=Path, metavar="OUT", help="New file; must not exist.")
+    export.add_argument(
+        "out",
+        type=Path,
+        metavar="OUT",
+        help="New file; must not exist, and not inside Lisa's data folder.",
+    )
     history_commands.add_parser("passphrase", help="Change the passphrase.")
     delete = history_commands.add_parser("delete", help="Overwrite and remove the saved history.")
     delete.add_argument("--yes", action="store_true", help="Do not ask for confirmation.")
@@ -248,7 +254,8 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         metavar="FILE",
         help="Write the report to this new file (.html makes a printable web page, anything "
-        "else Markdown). Without it the report is only shown on screen.",
+        "else Markdown). Not inside Lisa's data folder. Without it the report is only shown on "
+        "screen.",
     )
     report.add_argument(
         "--format", choices=("md", "html"), help="Force the format instead of using the file name."
@@ -381,6 +388,15 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _save_problem(save: Path) -> str | None:
     """Why a transcript could not be saved to ``save``, checked before the chat starts."""
+    from lisa_companion import vault
+
+    try:
+        if vault.is_in_data_dir(save):
+            return vault.data_dir_refusal(save)
+    except vault.VaultLocationError:
+        pass  # a bad LISA_DATA_DIR cannot hold a history, so there is nothing to protect
+    except (OSError, RuntimeError, ValueError):
+        pass  # the checks below report an unusable name
     try:
         if save.exists() or save.is_symlink():
             return f"{save} already exists; choose a new file name (nothing was overwritten)."

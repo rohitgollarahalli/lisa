@@ -396,13 +396,6 @@ def _write_file(out: Path, data: bytes, force: bool) -> None:
         raise
 
 
-def _inside(path: Path, folder: Path) -> bool:
-    """Whether ``path`` (after following links) is the history folder or in it."""
-    target = Path(os.path.realpath(path))
-    root = Path(os.path.realpath(folder))
-    return target == root or root in target.parents
-
-
 def cmd_report(
     since: date | None,
     out: Path | None,
@@ -419,12 +412,12 @@ def cmd_report(
     if out is not None and str(out) == "-":
         _err("--out needs a file name, not standard output; leave --out off to print on screen")
         return 1
-    if out is not None and not force and os.path.lexists(out):
-        _err(f"{out} already exists; choose a new file name or use --force")
-        return 1
     try:
-        if out is not None and _inside(out, directory or vault.default_data_dir()):
-            _err(f"{out} is in your history folder; choose a file somewhere else")
+        if out is not None and vault.is_in_data_dir(out, directory):
+            _err(vault.data_dir_refusal(out))
+            return 1
+        if out is not None and not force and os.path.lexists(out):
+            _err(f"{out} already exists; choose a new file name or use --force")
             return 1
         if not Vault.exists(directory):
             write("No saved history yet. Use `lisa checkin --save` to start one.")

@@ -265,6 +265,53 @@ def default_data_dir() -> Path:
     return current
 
 
+def _same_file(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except (OSError, ValueError):
+        return False
+
+
+def is_in_data_dir(path: Path, directory: Path | None = None) -> bool:
+    """Whether ``path`` is Lisa's data folder (or the old ``moodcheck`` one) or inside it.
+
+    Links and ``..`` are resolved first, so a symlink into the folder or a path that climbs
+    out and back in is caught. The path need not exist yet. Each existing parent is also
+    compared by file identity, so a different spelling (upper case on a case-insensitive
+    file system, a short name) of the same folder is caught.
+    """
+    try:
+        root = Path(os.path.realpath(directory or default_data_dir()))
+        roots = [root]
+        # The other of the two names (current and pre-rename) next to the live folder is
+        # protected too when it exists: it becomes the live folder after a migration.
+        names = (DIRECTORY_NAME, LEGACY_DIRECTORY_NAME)
+        if os.path.normcase(root.name) in names:
+            for name in names:
+                sibling = root.with_name(name)
+                if os.path.normcase(root.name) != name and os.path.isdir(sibling):
+                    roots.append(sibling)
+        target = Path(os.path.realpath(path))
+    except (OSError, ValueError):
+        return False  # an unusable path cannot be written; the writer reports why
+    for candidate in (target, *target.parents):
+        for folder in roots:
+            if os.path.normcase(candidate) == os.path.normcase(folder):
+                return True
+            if _same_file(candidate, folder):
+                return True
+    return False
+
+
+def data_dir_refusal(path: Path) -> str:
+    """The message for an output path that ``is_in_data_dir`` refused."""
+    return (
+        f"{path} is in your history folder. A file saved there is not encrypted, and "
+        "`lisa history delete` would leave it behind. "
+        "Choose a file somewhere else, such as your home or Documents folder."
+    )
+
+
 def history_file_name(directory: Path) -> str:
     """Name of the history file in ``directory`` (the old name if only that one exists)."""
     return _history_name(directory)
