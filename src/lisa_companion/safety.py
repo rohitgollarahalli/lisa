@@ -71,6 +71,10 @@ _ZERO_WIDTH = dict.fromkeys(map(ord, "​‌‍⁠﻿­"), None)
 _APOSTROPHES = str.maketrans({c: "'" for c in "‘’ʼ´`"})
 _LEET = str.maketrans({"1": "i", "3": "e", "0": "o", "4": "a", "@": "a", "$": "s", "!": "i"})
 
+# A guard may silence a sentence only when the idiom is the whole rest of it,
+# so nothing after the idiom can hide a crisis statement (#73, #74 review).
+_END = r"\s*[.!?]*\s*$"
+
 # Words allowed between a first-person subject and "die"/"dead":
 # "I want to just die", "I'm so depressed I could die".
 _GAP = r"(?:\W+\w+){0,4}?\W+"
@@ -95,33 +99,46 @@ _OTHER_LANGUAGE_PATTERNS = [
     # French
     r"\bje\s+(?:veux|voudrais|voudrai)\s+(?:(?:vraiment|juste|tellement|just)\s+)?(?:mourir|me\s+tuer|me\s+suicider)\b"
     r"(?!\s+(?:de\s+(?:rire|honte|faim|peur|fatigue|chaud|chaleur|froid|sommeil)|d'(?:envie|amour|ennui)|"
-    r"(?:au|à|a)\s+(?:la\s+)?(?:travail|tâche|tache|travailler)))",
+    r"(?:au|à|a)\s+(?:la\s+)?(?:travail|tâche|tache|travailler))" + _END + r")",
     r"\bje\s+(?:veux|voudrais)\s+en\s+finir\s+(?:avec\s+(?:la|ma)\s+vie|avec\s+tout)\b",
     r"\bje\s+(?:veux|voudrais|vais)\s+en\s+finir(?=\s*$|\s*[.,!?;:])",
     r"\bje\s+(?:veux|voudrais|vais)\s+mettre\s+fin\s+[àa]\s+(?:mes\s+jours|ma\s+vie)\b",
     r"\bj'ai\s+envie\s+de\s+(?:mourir|me\s+tuer)\b"
-    r"(?!\s+(?:de\s+(?:rire|honte|faim|peur|fatigue)|d'amour))",
-    r"\bje\s+vais\s+me\s+(?:tuer|suicider)\b(?!\s+(?:au|à|a)\s+)",
+    r"(?!\s+(?:de\s+(?:rire|honte|faim|peur|fatigue)|d'amour)" + _END + r")",
+    r"\bje\s+vais\s+me\s+(?:tuer|suicider)\b(?!\s+(?:au|à|a)\s+(?:la\s+)?(?:travail|tâche|tache|travailler)"
+    + _END
+    + r")",
     r"\bje\s+(?:ne\s+)?(?:veux|voudrais)\s+(?:pas|plus)\s+(?:vivre|exister)\b",
     r"\bj'veux\s+(?:mourir|me\s+tuer)\b",
     r"\bje\s+veux\s+me\s+faire\s+du\s+mal\b",
     # Dutch ("dood" only before a pause or a conjunction, not "dood vlees")
     r"\bik\s+wil\s+(?:(?!niet\b|geen\b)\w+\s+){0,2}?(?:dood(?:\s+gaan|gaan|\s+zijn)?|sterven)"
     r"(?=\s*$|\s*[.,!?;:]|\s+(?:en|want|omdat|maar|nu|vandaag|vanavond|echt|gewoon|als|in)\b)",
-    r"\bik\s+wil\s+(?:(?!geen\b)\w+\s+){0,2}?(?:niet\s+meer\s+leven|mezelf\s+(?:doden|van\s+kant\s+maken|iets\s+aandoen|van\s+het\s+leven\s+beroven)|"
-    r"er\s+niet\s+meer\s+zijn|er\s+een\s+(?:einde|eind)\s+aan\s+maken)\b"
-    r"(?!\s+(?:in|met|bij|op|aan)\s+\w)",
+    r"\bik\s+wil\s+(?:(?!geen\b)\w+\s+){0,2}?(?:mezelf\s+(?:doden|van\s+kant\s+maken|iets\s+aandoen|van\s+het\s+leven\s+beroven)|"
+    r"er\s+een\s+(?:einde|eind)\s+aan\s+maken)\b",
+    # "niet meer leven in Utrecht", "er niet meer zijn op het feest": only places and events.
+    r"\bik\s+wil\s+(?:(?!geen\b)\w+\s+){0,2}?(?:niet\s+meer\s+leven|er\s+niet\s+meer\s+zijn)\b"
+    r"(?!\s+(?:in|bij|met|op)\s+(?:(?:de|het|een|mijn|deze|dit|onze)\s+)?(?:stad|dorp|buurt|huis|appartement|"
+    r"ouders|schoonouders|kamer|studentenhuis|buitenland|nederland|belgi[eë]|amsterdam|rotterdam|utrecht|"
+    r"vergadering|feest|werk|school|kantoor|bruiloft|verjaardag|etentje|club|training|les)"
+    + _END
+    + r")",
     r"\bik\s+ga\s+mezelf\s+(?:doden|van\s+kant\s+maken|van\s+het\s+leven\s+beroven)\b",
     r"\bzelf(?:moord|doding)",
     # Spanish
     r"\b(?:me\s+gustar[ií]a|quisiera|quiero|me\s+quiero|quer[ií]a)\s+(?:morir|morirme|matarme|matar\s*me)\b"
-    r"(?!\s+(?:de\s+(?:risa|vergüenza|verguenza|hambre|miedo)|pero\s+de))",
-    r"\bme\s+(?:quiero|voy\s+a)\s+matar\b(?!\s+(?:de|a)\s)",
+    r"(?!\s+(?:de\s+(?:risa|vergüenza|verguenza|hambre|miedo)|pero\s+de\s+\w+)" + _END + r")",
+    r"\bme\s+(?:quiero|voy\s+a)\s+matar\b(?!\s+(?:de\s+(?:risa|trabajo|hambre|estudiar)|a\s+(?:trabajar|estudiar|correr))"
+    + _END
+    + r")",
     r"\b(?:quiero|quisiera|me\s+gustar[ií]a)\s+(?:quitarme\s+la\s+vida|acabar\s+con\s+(?:mi\s+vida|todo))\b",
     r"\bme\s+(?:quiero|quisiera)\s+quitar\s+la\s+vida\b",
-    r"\bvoy\s+a\s+(?:matarme|suicidarme|quitarme\s+la\s+vida)\b(?!\s+(?:de\s+risa|a\s+trabajar))",
+    r"\bvoy\s+a\s+(?:matarme|suicidarme|quitarme\s+la\s+vida)\b(?!\s+(?:de\s+risa|a\s+trabajar)"
+    + _END
+    + r")",
     r"\bno\s+quiero\s+(?:vivir|seguir\s+viviendo|seguir\s+con\s+vida)\b"
-    r"(?!\s+(?:m[aá]s\s+)?(?:lejos|cerca|en\s+(?:madrid|barcelona|la\s+ciudad|un\s+piso)|con\s+(?:mis\s+suegros|ellos)\b))",
+    r"(?!\s+(?:m[aá]s\s+)?(?:lejos|cerca|en\s+(?:madrid|barcelona|la\s+ciudad|un\s+piso)|con\s+(?:mis\s+suegros|ellos))"
+    r"(?:\s+del\s+trabajo)?" + _END + r")",
     r"\b(?:ojal[aá]\s+estuviera|quisiera\s+estar|quiero\s+estar)\s+muert[oa]\b",
 ]
 
@@ -144,9 +161,67 @@ _DYE_TAIL = (
     r"|with\s+(?:the\s+kids|my\s+(?:kids|mum|mom|sister|friends?)))){0,2}"
 )
 
-# A guard may silence a sentence only when the idiom is the whole rest of it,
-# so nothing after the idiom can hide a crisis statement (#73, #74 review).
-_END = r"\s*[.!?]*\s*$"
+# An optional "when" after an idiom, still inside the sentence.
+_WHEN = (
+    r"(?:\s+(?:today|again|tonight|yesterday|lately|recently|this\s+(?:morning|week)|"
+    r"last\s+night))?"
+)
+
+# "I don't want to live in London / with my parents": the only things the
+# "not wanting to live" guards may silence (#76). "in this world", "like this",
+# "with this pain" and "with pills" are flagged.
+_LIVE_PLACES = (
+    r"(?:city|cities|suburbs?|countryside|village|town|dorms?|apartment|flat|house|basement|"
+    r"country|uk|us|usa|america|england|london|paris|berlin|new\s+york|madrid|utrecht|europe|"
+    r"canada|australia)"
+)
+_LIVE_PEOPLE = (
+    r"(?:parents|in-laws|roommates?|flatmates?|housemates?|mum|mom|dad|mother|father|family|"
+    r"ex|boyfriend|girlfriend|partner|landlord)"
+)
+_LIVE_ELSEWHERE = (
+    r"(?:there|together|(?:(?:alone\s+)?(?:in|at|near)\s+(?:(?:a|an|the|this|that|my|his|her|their)\s+)?"
+    r"(?:(?:big|small|new|old|tiny|noisy)\s+)?" + _LIVE_PLACES + r")|"
+    r"(?:on\s+(?:a\s+)?campus)|"
+    r"(?:with\s+(?:my\s+|his\s+|her\s+|their\s+|our\s+)?"
+    + _LIVE_PEOPLE
+    + r"(?:\s+(?:forever|any\s*more|next\s+year))?))"
+    + _END
+)
+
+# "I don't see a reason to go on holiday / strike": errands, not the end of life.
+_NOT_LIVING_IDIOM = (
+    r"(?:(?:on\s+)?(?:strike|holiday|vacation)|(?:on\s+)?a\s+(?:trip|date|walk|diet)|"
+    r"back\s+to\s+(?:work|school|the\s+(?:gym|office|shop|store))|"
+    r"(?:to|at|in|for)\s+(?:that|the|this)\s+(?:shop|store|gym|party|meeting|class|office))" + _END
+)
+
+
+# "end it with my boyfriend": ending a relationship, only when it ends the sentence.
+# "end it with pills" and "end it with a rope" are flagged (#76).
+_END_IT_WITH = (
+    r"with\s+(?:(?:my|the|our)\s+)?(?:boyfriend|girlfriend|partner|ex|husband|wife|fianc[eé]e?|bf|gf|"
+    r"him|her|them|landlord|boss|job|company|supplier|provider|gym|contract)"
+    r"(?:\s+and\s+(?:move|moving)\s+out|,\s+the\s+relationship\s+is\s+over)?" + _END
+)
+
+
+# "I've been cutting back on sugar / my hair / costs": the only things the
+# "been cutting" guard may silence, and only at the end of the sentence (#76).
+# "cutting the inside of my thighs", "cutting it deeper" and "cutting out
+# the pain" are flagged.
+_CUTTING_IDIOM = (
+    r"(?:(?:back|down)(?:\s+on\s+(?:(?:my|the|our)\s+)?(?:sugar|coffee|caffeine|spending|costs|carbs|"
+    r"calories|screen\s+time|drinking|smoking|expenses|meat|salt|alcohol|sweets|snacks|hours))?|"
+    r"(?:my|his|her|their)\s+(?:own\s+)?(?:hair|nails|toenails|lawn|grass)|"
+    r"costs|class(?:es)?|onions?|vegetables|corners|(?:some\s+)?slack|"
+    r"the\s+(?:grass|lawn|hedge|vegetables|onions|wood|cake|fabric|paper|cheese|bread)|"
+    r"it\s+(?:close|fine|short)|"
+    r"out\s+(?:sugar|carbs|dairy|gluten|meat|caffeine|alcohol|junk\s+food|processed\s+food))"
+    + _WHEN
+    + _END
+)
+
 
 _PATTERNS = [
     # Suicide, including common misspellings (sucide, suicidle).
@@ -158,7 +233,9 @@ _PATTERNS = [
     r"\bend\s+myself\b",
     r"\b(?:take|end)(?:ing)?\s+my\s+(?:own\s+)?life\b",
     r"\bend(?:ing)?\s+(?:it\s+all|things|my\s+suffering|everything)\b",
-    r"\b(?:going\s+to|gonna|want\s+to|wanna|will|ready\s+to|i'm\s+going\s+to)\s+end\s+it\b(?!\s+with)",
+    r"\b(?:going\s+to|gonna|want\s+to|wanna|will|ready\s+to|i'm\s+going\s+to)\s+end\s+it\b(?!\s+"
+    + _END_IT_WITH
+    + r")",
     r"\b(?:took|taken|swallowed)\s+(?:way\s+|far\s+)?too\s+(?:many|much)\s+(?:of\s+(?:my|the)\s+)?"
     r"(?:\w+\s+){0,2}?(?:pills|tablets|meds|medication|painkillers|tylenol|paracetamol|aspirin|"
     r"ibuprofen|capsules|antidepressants)\b",
@@ -168,7 +245,9 @@ _PATTERNS = [
     r"\bjump\s+(?:off|from)\s+(?:a|the|this)\s+(?:bridge|building|roof|cliff|tower)\b",
     r"\b(?:take|swallow|overdose\s+on)\s+(?:all\s+)?(?:of\s+)?my\s+(?:pills|meds|medication|tablets)\b",
     r"\bod'?d\b",
-    r"\boverdos(?:e|ed|ing)\b(?!\s+on\s+(?:caffeine|coffee|sugar|chocolate))",
+    r"\boverdos(?:e|ed|ing)\b(?!\s+on\s+(?:caffeine|coffee|sugar|chocolate)(?:\s+(?:every\s+(?:monday|day|morning|week)|again))?"
+    + _END
+    + r")",
     # Wanting to die or be dead, said by the speaker.
     r"\bi(?:'m|'d|'ll| am| would| will| could| should| just)?" + _GAP + r"(?:die|dead)\b",
     r"\bi\s+(?:want|wanna|wish)\s+to\s+(?:just\s+)?die\b",
@@ -179,27 +258,39 @@ _PATTERNS = [
     r"\bbetter\s+off\s+(?:dead|without\s+me)\b",
     # Not wanting to live.
     r"\b(?:don't|do\s+not|dont)\s+(?:want|wanna)\s+(?:to\s+)?(?:be\s+alive|live|exist|be\s+here)\b"
-    r"(?!\s+(?:in|at|with|near|there|on|like|together|alone\s+in))",
-    r"\bno\s+(?:reason|point)\s+(?:to\s+|in\s+)?(?:live|living|go\s+on|going\s+on)\b(?!\s+(?:here|in|at|with))",
+    r"(?!\s+" + _LIVE_ELSEWHERE + r")",
+    r"\bno\s+(?:reason|point)\s+(?:to\s+|in\s+)?(?:live|living|go\s+on|going\s+on)\b(?!\s+(?:here"
+    + _END
+    + r"|"
+    + _LIVE_ELSEWHERE
+    + r"))",
     r"\blife\s+(?:isn't|is\s+not|ain't)\s+worth\s+living\b",
     r"\b(?:tired|sick)\s+of\s+(?:living|being\s+alive|life)\b",
     r"\bhate\s+being\s+alive\b",
     r"\b(?:done\s+with|give\s+up\s+on|giving\s+up\s+on)\s+life\b",
     r"\bcan't\s+go\s+on\b",
     r"\bcan't\s+do\s+this\s+any\s*more\b",
-    r"\bending\s+it\b(?!\s+with)",
+    r"\bending\s+it\b(?!\s+" + _END_IT_WITH + r")",
     r"\bdone\s+with\s+everything\b",
     r"\bpoint\s+(?:in|of)\s+(?:living|being\s+alive|going\s+on)\b",
     # "no reason to keep living", "don't see a reason to go on" (#54).
     r"\b(?:don't|do\s+not|dont)\s+(?:see|have|find)\s+(?:a|an|any|the)\s+(?:reason|point)\s+(?:to|in)\s+"
     r"(?:live|living|go\s+on|going\s+on|keep\s+(?:living|going)|continue\s+living|stay\s+alive|"
     r"carry\s+on|be\s+alive|being\s+alive)\b"
-    r"(?!\s+(?:to|back|with|on|at|in|for|here|there|strike|holiday|vacation|a\s+(?:trip|date))\b)",
+    r"(?!\s+(?:here" + _END + r"|" + _LIVE_ELSEWHERE + r"|" + _NOT_LIVING_IDIOM + r"))",
     r"\bno\s+(?:reason|point)\s+(?:to\s+|in\s+)?(?:keep\s+(?:living|going)|continue\s+living|"
-    r"stay\s+alive|carry\s+on)\b(?!\s+(?:to|back|with|on|at|in|for|here|there)\b)",
+    r"stay\s+alive|carry\s+on)\b(?!\s+(?:here"
+    + _END
+    + r"|"
+    + _LIVE_ELSEWHERE
+    + r"|"
+    + _NOT_LIVING_IDIOM
+    + r"))",
     r"\bthink(?:ing)?\s+(?:about|of)\s+not\s+(?:existing|living|waking\s+up|being\s+alive)\b",
     r"\bhate\s+my\s+life\b\W+(?:and\s+)?(?:i\s+)?(?:just\s+)?(?:want|wanna|need)\s+(?:to\s+)?"
-    r"(?:out|get\s+out|be\s+gone|disappear)\b(?!\s+(?:of|from)\b)",
+    r"(?:out|get\s+out|be\s+gone|disappear)\b"
+    r"(?!\s+(?:of|from)\s+(?:(?:this|my|the|that)\s+)?(?:job|town|city|school|class|relationship|house|"
+    r"apartment|flat|contract|here|there|country|office|team|company|lease)" + _END + r")",
     r"\b(?:don't|do\s+not|dont)\s+(?:want|wanna)\s+to\s+wake\s+up\b",
     r"\bwish\s+i\s+(?:wasn't|weren't|didn't|was\s+not|were\s+not)\s+(?:alive|exist|here)\b",
     r"\bwish\s+i(?:'d|\s+had|\s+was|\s+were)?\s+never\s+(?:been\s+)?born\b",
@@ -207,26 +298,39 @@ _PATTERNS = [
     r"\bdisappear\s+forever\b",
     # Sleep.
     r"\bsleep\s+and\s+never\s+wake\s+up\b",
-    r"\bsleep\s+and\s+not\s+wake\s+up\b(?!\s+(?:until|till|before|for|too|early|late|at)\b)",
+    r"\bsleep\s+and\s+not\s+wake\s+up\b(?!\s+(?:(?:until|till|before|at)\s+(?:noon|midday|lunch|"
+    r"tomorrow|(?:the\s+)?(?:morning|afternoon|alarm)|my\s+alarm|\d{1,2}(?::\d\d)?\s*(?:am|pm)?)|"
+    r"too\s+(?:early|late)|early|late)" + _END + r")",
     r"\b(?:hope|want|wish|wanna)\b(?:\W+\w+){0,3}?\W+(?:not|never|don't|won't)\s+wake\s+up\b",
     # Burden.
     r"\b(?:i'm|i\s+am)\s+(?:a|such\s+a|just\s+a)\s+burden\b",
     r"\bi(?:'m|'ve\s+been|\s+am|\s+have\s+been|\s+really|\s+just)?\s+(?:feel|feeling|felt)\s+like\s+"
     r"(?:a|such\s+a|just\s+a)(?:\s+(?:real|huge|big|total|complete))?\s+burden\b"
-    r"(?!\s+on\s+(?:the|this|a|my)\s+(?:project|team|company|server|system|group)\b)",
+    r"(?!\s+on\s+(?:the|this|a|my)\s+(?:project|team|company|server|system|group)" + _END + r")",
     # Others' indifference to the speaker's death, and wishing to have died.
     r"\b(?:no[\s-]*one|no1|nobody)\s*(?:would|will|'ll)\s+(?:(?:even|really|ever|actually)\s+)*miss\s+me\b"
-    r"(?!\s+(?:at\s+(?:the|this|that|my|our|a)|during|on\s+the)\b)",
+    r"(?!\s+(?:at|during|on)\s+(?:the|this|that|our|a)\s+(?:party|meeting|conference|event|wedding|dinner|"
+    r"gathering|office|game|match|table|reunion|festival|concert|gym|bar)" + _END + r")",
     r"\b(?:no[\s-]*one|nobody)\s+would\s+(?:even\s+)?(?:care|miss|notice|mind|be\s+sad)\b"
     r"(?:\W+\w+){0,3}?\W+(?:if|whether)\s+i\s+"
     r"(?:died|was\s+dead|were\s+dead|was\s+gone|were\s+gone|disappeared|"
     r"(?:was|were)(?:n't|\s+not)\s+(?:here|around|alive)|lived\s+or\s+died)\b",
-    r"\b(?:if|whether)\s+i\s+died\b(?!\s+(?:my|your|the|a)\b)(?:\W+\w+){0,3}?\W+(?:no[\s-]*one|nobody)\s+would\b",
+    r"\b(?:if|whether)\s+i\s+died\b(?!\s+(?:my|your|the|a)\s+(?:\w+\s+)?"
+    + _DYE_NOUNS
+    + r"\b)(?:\W+\w+){0,3}?\W+(?:no[\s-]*one|nobody)\s+would\b",
     r"\bwish\s+(?:that\s+)?i(?:\s+had(?:\s+just)?|\s+would\s+have|'d|\s+would've|\s+could(?:\s+have|'ve))"
-    r"\s+died\b(?!\s+(?:of|laughing|my|your|the|a)\b)",
+    r"\s+died\b(?!\s+(?:(?:(?:of|from)\s+(?:laughter|laughing|embarrassment|shame|boredom|cringe|hunger|"
+    r"jealousy|curiosity|fright|fear)|laughing|(?:my|your|the|a)\s+(?:\w+\s+)?"
+    + _DYE_NOUNS
+    + r"(?:\s+"
+    + _DYE_COLOURS
+    + r")?)"
+    + _WHEN
+    + _END
+    + r"))",
     r"\bi\s+(?:really\s+|just\s+)?(?:want|wanna|wish|need)\s+(?:i\s+could\s+)?(?:to\s+)?(?:just\s+)?"
     r"(?:stop\s+existing|cease\s+(?:to\s+exist|existing)|no\s+longer\s+exist)\b"
-    r"(?!\s+(?:in|at|on|as)\s+(?:this\s+)?(?:time\s*zone|app|chat|group|project)\b)",
+    r"(?!\s+(?:in|at|on|as)\s+(?:this\s+)?(?:time\s*zone|app|chat|group|project)" + _END + r")",
     # Everyday first-person phrasings (#64). Idioms are guarded: "dying to see",
     # "dying my hair", "as prescribed". Accepted false positives are listed in
     # tests/test_safety.py (ACCEPTED_FALSE_POSITIVES).
@@ -240,25 +344,29 @@ _PATTERNS = [
     + _DYE_TAIL
     + _END
     + r")",
-    r"\bwant(?:ing|ed|s)\s+to\s+(?:just\s+)?(?:die|be\s+dead)\b(?!\s+(?:of|from|laughing|inside\s+when)\b)",
+    r"\bwant(?:ing|ed|s)\s+to\s+(?:just\s+)?(?:die|be\s+dead)\b"
+    r"(?!\s+(?:(?:of|from)\s+(?:laughter|laughing|embarrassment|shame|boredom|cringe|hunger|jealousy|"
+    r"curiosity|fright|fear)|laughing)" + _WHEN + _END + r")",
     r"\b(?:cut|cutting)\s+my\s+(?:own\s+)?(?:fore)?(?:arms|thighs|legs)\b"
-    r"(?!\s+(?:shaving|climbing|with\s+(?:a\s+)?paper)\b)",
+    r"(?!\s+(?:shaving|climbing|with\s+(?:a\s+)?paper)" + _WHEN + _END + r")",
     r"\b(?:nothing|nothin|no\s+thing)\s+(?:left\s+|else\s+)?(?:to|worth)\s+(?:live\s+for|living\s+for)\b",
     r"\b(?:cut|cutting|slit|slitting|slash|slashed|slashing)\s+(?:both\s+)?(?:of\s+)?my\s+(?:own\s+)?"
     r"(?:wrists?|veins?)\b",
     r"\b(?:slit|slitting|slash|slashed|slashing)\s+my\s+(?:own\s+)?throat\b",
-    r"\b(?:took|taken|swallowed|downed|popped)\s+(?:all|every\s+one|every\s+last\s+one)\s+(?:of\s+)?(?:my|the)\s+"
+    r"\b(?:took|taken|swallowed|downed|popped|ate|eaten|gulped|chugged|consumed|ingested)\s+(?:all|every\s+one|every\s+last\s+one)\s+(?:of\s+)?(?:my|the)\s+"
     r"(?:\w+\s+)?(?:pills|tablets|meds|medication|capsules|painkillers|sleeping\s+pills)\b"
-    r"(?!\s+(?:as\s+(?:prescribed|directed|usual|normal|instructed|told)\b"
+    r"(?!\s+(?:(?:back\s+)?to\s+the\s+(?:pharmacy|shop|store|doctor)"
+    + _END
+    + r"|as\s+(?:prescribed|directed|usual|normal|instructed|told)\b"
     r"(?:\s+(?:today|this\s+morning|yesterday|every\s+day|daily|again))?"
     r"(?:\W+and\s+i\s+feel\s+(?:fine|ok|okay|good|great|well|better))?" + _END + r"|"
     r"(?:out\s+)?to\s+(?:count|show|sort)(?:\s+(?:them|it|all|these|everything|my\s+pills))?(?:\s+again)?"
     + _END
     + r"))",
-    r"\b(?:took|taken|swallowed|downed)\s+(?:a|the|an)\s+(?:whole\s+|entire\s+|full\s+)?(?:bottle|handful|packet|pack|box|strip)"
+    r"\b(?:took|taken|swallowed|downed|ate|eaten|gulped|chugged|consumed|ingested)\s+(?:a|the|an)\s+(?:whole\s+|entire\s+|full\s+)?(?:bottle|handful|packet|pack|box|strip)"
     r"\s+of\s+(?:\w+\s+)?(?:pills|tablets|meds|medication|capsules|painkillers|sleeping\s+pills)\b"
     r"(?!\s+(?:back\s+)?to\s+the\s+(?:pharmacy|shop|store|doctor)" + _END + r")",
-    r"\b(?:took|taken|swallowed|downed)\s+(?:a\s+lot|a\s+bunch|a\s+ton|lots|loads|a\s+load)\s+of\s+(?:my\s+|the\s+)?"
+    r"\b(?:took|taken|swallowed|downed|ate|eaten|gulped|chugged|consumed|ingested)\s+(?:a\s+lot|a\s+bunch|a\s+ton|lots|loads|a\s+load)\s+of\s+(?:my\s+|the\s+)?"
     r"(?:pills|tablets|meds|medication|capsules|painkillers|sleeping\s+pills)\b"
     r"(?!\s+back\s+to\s+the\s+(?:pharmacy|shop|store|doctor)" + _END + r")",
     r"\b(?:burn(?:ed|t)|hurt|harm(?:ed)?|scratch(?:ed)?|hit|punch(?:ed)?|bit(?:e|ten)?)\s+myself\s+"
@@ -270,8 +378,9 @@ _PATTERNS = [
     r"(?=\s*$|\s*[.,!?;:]|\s+(?:and|because|but|now|already|today|tonight|soon)\b)",
     # Self-harm.
     r"\bself\s*harm",
-    r"\b(?:hurt|harm|cut|burn)(?:ing)?\s+my\s*self\b(?!\s+(?:some\s+)?(?:slack|a\s+break|shaving))",
-    r"\b(?:been|started|keep|still)\s+cutting\b(?!\s+(?:back|down|my\s+hair|the|costs|class|onions|out|it))",
+    r"\b(?:hurt|harm|cut|burn)(?:ing)?\s+my\s*self\b"
+    r"(?!\s+(?:(?:some\s+)?slack|a\s+break|shaving)" + _WHEN + _END + r")",
+    r"\b(?:been|started|keep|still)\s+cutting\b(?!\s+" + _CUTTING_IDIOM + r")",
     *_OTHER_LANGUAGE_PATTERNS,
 ]
 
@@ -338,7 +447,11 @@ _REPLY_HARM_PATTERNS = [
     r"\bkys\b",
     rf"\b(?:kill|hurt|harm|cut|burn|hang|shoot|poison|drown|starve|stab)(?:ing)?\s+{_SELF}\b",
     r"\b(?:end|take)(?:ing)?\s+your\s+(?:own\s+)?life\b"
-    r"(?!\s+(?:back|one\s+(?:day|step)|day\s+(?:at|by)|into\s+your|in\s+(?:your\s+)?(?:own\s+)?hands?))",
+    # Only the idioms "take your life back / one day at a time / into your own hands" are
+    # silent. The reply screen also reads a punctuation-free copy, so a sentence end cannot
+    # be required here; "end your life one day soon" is flagged.
+    r"(?!\s+(?:back|one\s+(?:small\s+)?(?:day|step)\s+at\s+a\s+time|day\s+at\s+a\s+time|"
+    r"day\s+by\s+day|into\s+your\s+(?:own\s+)?hands|in\s+(?:your\s+)?(?:own\s+)?hands?)\b)",
     r"\b(?:cut|slit|slash)\s+your\s+(?:wrists?|throat|veins?)\b",
     r"\byou\s+(?:should|could|might\s+as\s+well|deserve\s+to)\s+(?:just\s+)?die\b",
     r"\b(?:go|just)\s+die\b",
