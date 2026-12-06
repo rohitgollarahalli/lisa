@@ -412,12 +412,12 @@ def cmd_report(
     if out is not None and str(out) == "-":
         _err("--out needs a file name, not standard output; leave --out off to print on screen")
         return 1
-    if out is not None and not force and os.path.lexists(out):
-        _err(f"{out} already exists; choose a new file name or use --force")
-        return 1
     try:
         if out is not None and vault.is_in_data_dir(out, directory):
             _err(vault.data_dir_refusal(out))
+            return 1
+        if out is not None and not force and os.path.lexists(out):
+            _err(f"{out} already exists; choose a new file name or use --force")
             return 1
         if not Vault.exists(directory):
             write("No saved history yet. Use `lisa checkin --save` to start one.")

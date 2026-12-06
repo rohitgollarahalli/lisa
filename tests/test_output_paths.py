@@ -132,12 +132,42 @@ def test_old_moodcheck_folder_is_protected_too(data_dir, tmp_path):
     assert vault.is_in_data_dir(legacy / "x.json")
 
 
+def test_other_spelling_of_the_folder_is_caught_by_file_identity(data_dir, monkeypatch):
+    # Pretend the file system names the folder differently (case-insensitive): only the
+    # identity check can match, because the strings differ.
+    other = data_dir.parent / "LISA-ALIAS" / "x.json"
+    real_samefile = os.path.samefile
+    monkeypatch.setattr(
+        os.path,
+        "samefile",
+        lambda a, b: str(a).endswith("LISA-ALIAS") or real_samefile(a, b),
+    )
+    assert vault.is_in_data_dir(other)
+
+
 @POSIX_ONLY
-def test_other_spelling_of_the_folder_is_caught_by_file_identity(data_dir, tmp_path):
-    # a bind-like alias: hard-link-free way is a symlinked parent, resolved; here compare
-    # identity through a differently written path that realpath leaves alone.
-    alias = data_dir.parent / "." / "lisa" / "x.json"
-    assert vault.is_in_data_dir(alias)
+def test_unreadable_parent_does_not_crash_the_check(data_dir, tmp_path):
+    locked = tmp_path / "locked"
+    (locked / "inner").mkdir(parents=True)
+    locked.chmod(0)
+    try:
+        assert vault.is_in_data_dir(locked / "inner" / "out.json") is False
+    finally:
+        locked.chmod(0o700)
+
+
+def test_report_says_inside_before_already_exists(data_dir, capsys):
+    existing = data_dir / "history.lisa"
+    existing.write_bytes(b"x")
+    assert cli.main(["report", "--out", str(existing)]) == 1
+    assert "history folder" in capsys.readouterr().err
+
+
+def test_unrelated_sibling_is_not_refused(tmp_path, monkeypatch):
+    live = tmp_path / "work" / "lisa"
+    live.mkdir(parents=True)
+    monkeypatch.setenv("LISA_DATA_DIR", str(live))
+    assert not vault.is_in_data_dir(tmp_path / "work" / "moodcheck" / "x.json")
 
 
 def test_unusable_path_does_not_crash_the_check(data_dir):

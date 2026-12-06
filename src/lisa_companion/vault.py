@@ -283,11 +283,14 @@ def is_in_data_dir(path: Path, directory: Path | None = None) -> bool:
     try:
         root = Path(os.path.realpath(directory or default_data_dir()))
         roots = [root]
-        # Protect both the current and the pre-rename sibling: whichever is live, the other
-        # becomes live after a migration, and `history delete` cleans up both.
-        for name in (DIRECTORY_NAME, LEGACY_DIRECTORY_NAME):
-            if root.name in (DIRECTORY_NAME, LEGACY_DIRECTORY_NAME) and root.name != name:
-                roots.append(root.with_name(name))
+        # The other of the two names (current and pre-rename) next to the live folder is
+        # protected too when it exists: it becomes the live folder after a migration.
+        names = (DIRECTORY_NAME, LEGACY_DIRECTORY_NAME)
+        if os.path.normcase(root.name) in names:
+            for name in names:
+                sibling = root.with_name(name)
+                if os.path.normcase(root.name) != name and os.path.isdir(sibling):
+                    roots.append(sibling)
         target = Path(os.path.realpath(path))
     except (OSError, ValueError):
         return False  # an unusable path cannot be written; the writer reports why
@@ -295,7 +298,7 @@ def is_in_data_dir(path: Path, directory: Path | None = None) -> bool:
         for folder in roots:
             if os.path.normcase(candidate) == os.path.normcase(folder):
                 return True
-            if candidate.exists() and folder.exists() and _same_file(candidate, folder):
+            if _same_file(candidate, folder):
                 return True
     return False
 
@@ -303,8 +306,8 @@ def is_in_data_dir(path: Path, directory: Path | None = None) -> bool:
 def data_dir_refusal(path: Path) -> str:
     """The message for an output path that ``is_in_data_dir`` refused."""
     return (
-        f"{path} is in your history folder, where `lisa history delete` does not look for "
-        "exported or saved files. "
+        f"{path} is in your history folder. A file saved there is not encrypted, and "
+        "`lisa history delete` would leave it behind. "
         "Choose a file somewhere else, such as your home or Documents folder."
     )
 
