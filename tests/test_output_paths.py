@@ -142,3 +142,12 @@ def test_other_spelling_of_the_folder_is_caught_by_file_identity(data_dir, tmp_p
 
 def test_unusable_path_does_not_crash_the_check(data_dir):
     assert vault.is_in_data_dir(Path("a\x00b")) is False
+
+
+def test_lisa_folder_is_protected_when_only_moodcheck_is_live(tmp_path, monkeypatch):
+    base = tmp_path / "xdg"
+    (base / "moodcheck").mkdir(parents=True)
+    (base / "lisa").mkdir()
+    monkeypatch.setenv("LISA_DATA_DIR", str(base / "moodcheck"))
+    assert vault.is_in_data_dir(base / "lisa" / "x.json")
+    assert not vault.is_in_data_dir(base / "other" / "x.json")

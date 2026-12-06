@@ -283,8 +283,11 @@ def is_in_data_dir(path: Path, directory: Path | None = None) -> bool:
     try:
         root = Path(os.path.realpath(directory or default_data_dir()))
         roots = [root]
-        if root.name == DIRECTORY_NAME:  # the pre-rename folder is cleaned up by delete too
-            roots.append(root.with_name(LEGACY_DIRECTORY_NAME))
+        # Protect both the current and the pre-rename sibling: whichever is live, the other
+        # becomes live after a migration, and `history delete` cleans up both.
+        for name in (DIRECTORY_NAME, LEGACY_DIRECTORY_NAME):
+            if root.name in (DIRECTORY_NAME, LEGACY_DIRECTORY_NAME) and root.name != name:
+                roots.append(root.with_name(name))
         target = Path(os.path.realpath(path))
     except (OSError, ValueError):
         return False  # an unusable path cannot be written; the writer reports why
