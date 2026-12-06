@@ -238,6 +238,9 @@ def cmd_export(
 ) -> int:
     getpass = getpass or _default_getpass
     try:
+        if vault.is_in_data_dir(out, directory):
+            _err(vault.data_dir_refusal(out))
+            return 1
         if not Vault.exists(directory):
             write("No saved history yet.")
             return 1

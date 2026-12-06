@@ -433,3 +433,19 @@ def test_history_show_uses_lisa_country(monkeypatch, capsys, fast_kdf):
     monkeypatch.setenv("LISA_COUNTRY", "GB")
     cli.main(["history", "show"])
     assert "116 123" in capsys.readouterr().out
+
+
+def test_history_export_outside_data_dir_still_works_after_refusal(
+    monkeypatch, capsys, fast_kdf, tmp_path, isolated_data_dir
+):
+    _seed(monkeypatch, ("phq9", PHQ9_MILD))
+    capsys.readouterr()
+    inside = isolated_data_dir / "results.json"
+    _fake_getpass(monkeypatch, PASS)
+    assert cli.main(["history", "export", str(inside)]) == 1
+    assert "history folder" in capsys.readouterr().err
+    assert not inside.exists()
+    outside = tmp_path / "results.json"
+    _fake_getpass(monkeypatch, PASS)
+    assert cli.main(["history", "export", str(outside)]) == 0
+    assert outside.exists()
