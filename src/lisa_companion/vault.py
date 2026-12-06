@@ -265,6 +265,25 @@ def default_data_dir() -> Path:
     return current
 
 
+def is_in_data_dir(path: Path, directory: Path | None = None) -> bool:
+    """Whether ``path`` is Lisa's data folder or anything inside it.
+
+    Links and ``..`` are resolved first, so a symlink into the folder or a path that climbs
+    out and back in is caught too. The path need not exist yet.
+    """
+    target = Path(os.path.realpath(path))
+    root = Path(os.path.realpath(directory or default_data_dir()))
+    return target == root or root in target.parents
+
+
+def data_dir_refusal(path: Path) -> str:
+    """The message for an output path that ``is_in_data_dir`` refused."""
+    return (
+        f"{path} is in your history folder, and `lisa history delete` would not remove it. "
+        "Choose a file somewhere else, such as your home or Documents folder."
+    )
+
+
 def history_file_name(directory: Path) -> str:
     """Name of the history file in ``directory`` (the old name if only that one exists)."""
     return _history_name(directory)

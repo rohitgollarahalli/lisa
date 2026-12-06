@@ -159,6 +159,11 @@ rm -r ~/.cache/moodcheck         # only if you used the program under its old na
 rm ~/talk.txt                         # any transcript you saved, and any history export
 ```
 
+`history export`, `chat --save` and `report --out` write plaintext files that `history delete`
+does not know about, so all three refuse a path inside Lisa's data folder (after following
+links and `..`) and ask you to choose another place, such as your home folder. Keep those
+files elsewhere and delete them yourself, as above.
+
 If you used moodcheck before, also check for an old `moodcheck` data directory next to the
 `lisa` one (see "Where the files are"); `history delete` removes `history.mcv` there too.
 `history delete` overwrites the file once with random bytes, flushes it to disk, removes

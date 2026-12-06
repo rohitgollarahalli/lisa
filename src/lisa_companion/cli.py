@@ -381,6 +381,15 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _save_problem(save: Path) -> str | None:
     """Why a transcript could not be saved to ``save``, checked before the chat starts."""
+    from lisa_companion import vault
+
+    try:
+        if vault.is_in_data_dir(save):
+            return vault.data_dir_refusal(save)
+    except vault.VaultLocationError:
+        pass  # a bad LISA_DATA_DIR cannot hold a history, so there is nothing to protect
+    except (OSError, RuntimeError, ValueError):
+        pass  # the checks below report an unusable name
     try:
         if save.exists() or save.is_symlink():
             return f"{save} already exists; choose a new file name (nothing was overwritten)."
