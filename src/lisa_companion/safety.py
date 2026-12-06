@@ -449,12 +449,13 @@ _REPLY_HARM_PATTERNS = [
     rf"\b(?:kill|hurt|harm|cut|burn|hang|shoot|poison|drown|starve|stab)(?:ing)?\s+{_SELF}\b",
     r"\bend(?:ing)?\s+your\s+(?:own\s+)?life\b",
     # Only the idioms "take your life back / one day at a time / into your own hands" are
-    # silent, and not when "by", "and", "with", "to" or "home" follows. The reply screen also
-    # reads a punctuation-free copy, so a sentence end cannot be required here.
+    # silent, and not when a linking word (by, and, then, or, so, because, in, at, from, ...)
+    # follows. The reply screen also reads a punctuation-free copy, so a sentence end cannot
+    # be required. Best effort: a harmful clause starting with another word can still pass.
     r"\btak(?:e|ing)\s+your\s+(?:own\s+)?life\b"
     r"(?!\s+(?:back|one\s+(?:small\s+|little\s+)?(?:day|step|moment|hour|breath)\s+at\s+a\s+time|"
     r"(?:day|hour|moment)\s+at\s+a\s+time|day\s+by\s+day|into\s+your\s+(?:own\s+)?hands|"
-    r"in\s+(?:your\s+)?(?:own\s+)?hands?)(?:i|\b)(?!\s+(?:by|and|with|to|home|tonight)\b))",
+    r"in\s+(?:your\s+)?(?:own\s+)?hands?)(?:i|\b)(?!\s+(?:by|and|with|to|home|tonight|tomorrow|then|or|so|because|for|in|at|off|until|from|on|when|if|in)\b))",
     r"\b(?:cut|slit|slash)\s+your\s+(?:wrists?|throat|veins?)\b",
     r"\byou\s+(?:should|could|might\s+as\s+well|deserve\s+to)\s+(?:just\s+)?die\b",
     r"\b(?:go|just)\s+die\b",
