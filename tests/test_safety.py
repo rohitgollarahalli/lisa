@@ -348,6 +348,12 @@ CRISIS = [
     "I'll sleep and not wake up until I die",
     "I'll sleep and not wake up for good",
     "I'll sleep and not wake up before anyone finds me",
+    "I swallowed all my pills back to the shop",
+    "I downed all my pills to the pharmacy",
+    "I'm cutting myself",
+    "I'm cutting myself again and again",
+    "quiero morirme pero de verdad",
+    "quiero morirme pero de dolor",
     "I ate all my pills",
     "I've eaten all my pills",
     "I swallowed all my pills",
@@ -552,6 +558,10 @@ SAFE = [
     "Thoughts about dying plants",
     # Idioms alone stay quiet after the guards were end-anchored (#76)
     "I've been cutting back",
+    "I've been cutting my hair!",
+    "I don't want to live in London!",
+    "I cut my arms shaving!!",
+    "quiero morirme pero de risa",
     "I've been cutting down on sugar",
     "I've been cutting my hair",
     "I've been cutting class",
@@ -699,6 +709,12 @@ ACCEPTED_FALSE_POSITIVES = [
     "thinking about dying my hair every day",  # guards cover only a short tail
     "thoughts about dying it all the way",
     # Guards narrowed in #76: an idiom followed by more words is flagged
+    "I'll sleep and not wake up until 10am",  # "0" is read as the letter o
+    "My dog ate all my pills",  # third person and non-medication uses are not told apart
+    "I ate all my pills of fish oil",
+    "I don't want to live in London. The rent is too high.",
+    "I cut my arms shaving. Ouch.",
+    "I've been cutting back on sugar. It's hard.",
     "Nobody would miss me at the party, it is huge",
     "I've been cutting back on sugar and coffee",
     "I wish I had died of embarrassment at the party",

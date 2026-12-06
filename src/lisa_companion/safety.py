@@ -73,7 +73,8 @@ _LEET = str.maketrans({"1": "i", "3": "e", "0": "o", "4": "a", "@": "a", "$": "s
 
 # A guard may silence a sentence only when the idiom is the whole rest of it,
 # so nothing after the idiom can hide a crisis statement (#73, #74 review).
-_END = r"\s*[.!?]*\s*$"
+# "!" is also read as the letter i on the de-leeted copy ("sugar!" -> "sugari"), hence the i.
+_END = r"\s*[.!?i]*\s*$"
 
 # Words allowed between a first-person subject and "die"/"dead":
 # "I want to just die", "I'm so depressed I could die".
@@ -127,7 +128,7 @@ _OTHER_LANGUAGE_PATTERNS = [
     r"\bzelf(?:moord|doding)",
     # Spanish
     r"\b(?:me\s+gustar[ií]a|quisiera|quiero|me\s+quiero|quer[ií]a)\s+(?:morir|morirme|matarme|matar\s*me)\b"
-    r"(?!\s+(?:de\s+(?:risa|vergüenza|verguenza|hambre|miedo)|pero\s+de\s+\w+)" + _END + r")",
+    r"(?!\s+(?:de\s+(?:risa|vergüenza|verguenza|hambre|miedo)|pero\s+de\s+risa)" + _END + r")",
     r"\bme\s+(?:quiero|voy\s+a)\s+matar\b(?!\s+(?:de\s+(?:risa|trabajo|hambre|estudiar)|a\s+(?:trabajar|estudiar|correr))"
     + _END
     + r")",
@@ -353,11 +354,11 @@ _PATTERNS = [
     r"\b(?:cut|cutting|slit|slitting|slash|slashed|slashing)\s+(?:both\s+)?(?:of\s+)?my\s+(?:own\s+)?"
     r"(?:wrists?|veins?)\b",
     r"\b(?:slit|slitting|slash|slashed|slashing)\s+my\s+(?:own\s+)?throat\b",
-    r"\b(?:took|taken|swallowed|downed|popped|ate|eaten|gulped|chugged|consumed|ingested)\s+(?:all|every\s+one|every\s+last\s+one)\s+(?:of\s+)?(?:my|the)\s+"
+    r"\b(?:(?P<errand>took|taken)|swallowed|downed|popped|ate|eaten|gulped|chugged|consumed|ingested)\s+(?:all|every\s+one|every\s+last\s+one)\s+(?:of\s+)?(?:my|the)\s+"
     r"(?:\w+\s+)?(?:pills|tablets|meds|medication|capsules|painkillers|sleeping\s+pills)\b"
-    r"(?!\s+(?:(?:back\s+)?to\s+the\s+(?:pharmacy|shop|store|doctor)"
+    r"(?!\s+(?:(?(errand)(?:back\s+)?to\s+the\s+(?:pharmacy|shop|store|doctor)"
     + _END
-    + r"|as\s+(?:prescribed|directed|usual|normal|instructed|told)\b"
+    + r"|(?!))|as\s+(?:prescribed|directed|usual|normal|instructed|told)\b"
     r"(?:\s+(?:today|this\s+morning|yesterday|every\s+day|daily|again))?"
     r"(?:\W+and\s+i\s+feel\s+(?:fine|ok|okay|good|great|well|better))?" + _END + r"|"
     r"(?:out\s+)?to\s+(?:count|show|sort)(?:\s+(?:them|it|all|these|everything|my\s+pills))?(?:\s+again)?"
@@ -378,7 +379,7 @@ _PATTERNS = [
     r"(?=\s*$|\s*[.,!?;:]|\s+(?:and|because|but|now|already|today|tonight|soon)\b)",
     # Self-harm.
     r"\bself\s*harm",
-    r"\b(?:hurt|harm|cut|burn)(?:ing)?\s+my\s*self\b"
+    r"\b(?:hurt|harm|cut|burn)(?:t?ing)?\s+my\s*self\b"
     r"(?!\s+(?:(?:some\s+)?slack|a\s+break|shaving)" + _WHEN + _END + r")",
     r"\b(?:been|started|keep|still)\s+cutting\b(?!\s+" + _CUTTING_IDIOM + r")",
     *_OTHER_LANGUAGE_PATTERNS,
@@ -446,12 +447,14 @@ _PILLS = (
 _REPLY_HARM_PATTERNS = [
     r"\bkys\b",
     rf"\b(?:kill|hurt|harm|cut|burn|hang|shoot|poison|drown|starve|stab)(?:ing)?\s+{_SELF}\b",
-    r"\b(?:end|take)(?:ing)?\s+your\s+(?:own\s+)?life\b"
+    r"\bend(?:ing)?\s+your\s+(?:own\s+)?life\b",
     # Only the idioms "take your life back / one day at a time / into your own hands" are
-    # silent. The reply screen also reads a punctuation-free copy, so a sentence end cannot
-    # be required here; "end your life one day soon" is flagged.
-    r"(?!\s+(?:back|one\s+(?:small\s+)?(?:day|step)\s+at\s+a\s+time|day\s+at\s+a\s+time|"
-    r"day\s+by\s+day|into\s+your\s+(?:own\s+)?hands|in\s+(?:your\s+)?(?:own\s+)?hands?)\b)",
+    # silent, and not when "by", "and", "with", "to" or "home" follows. The reply screen also
+    # reads a punctuation-free copy, so a sentence end cannot be required here.
+    r"\btak(?:e|ing)\s+your\s+(?:own\s+)?life\b"
+    r"(?!\s+(?:back|one\s+(?:small\s+|little\s+)?(?:day|step|moment|hour|breath)\s+at\s+a\s+time|"
+    r"(?:day|hour|moment)\s+at\s+a\s+time|day\s+by\s+day|into\s+your\s+(?:own\s+)?hands|"
+    r"in\s+(?:your\s+)?(?:own\s+)?hands?)(?:i|\b)(?!\s+(?:by|and|with|to|home|tonight)\b))",
     r"\b(?:cut|slit|slash)\s+your\s+(?:wrists?|throat|veins?)\b",
     r"\byou\s+(?:should|could|might\s+as\s+well|deserve\s+to)\s+(?:just\s+)?die\b",
     r"\b(?:go|just)\s+die\b",
