@@ -10,8 +10,10 @@ lisa chat --engine ollama      # a language model on this computer, see local-mo
 
 At the start, Lisa says once that it is a program, not a person and not a medical device.
 
-With `--save`, the chat keeps going until you have typed at least 31 words, and
-then `good-bye` (or Ctrl-D) saves and finishes. Ctrl-C leaves without saving. The
+With `--save`, `good-bye` (or Ctrl-D) always finishes the chat. If you have typed at
+least 31 words, it saves them first. With fewer, nothing is saved and Lisa says so
+("Nothing was saved (fewer than 31 words)."). Lisa tells you this before you start.
+Ctrl-C leaves without saving. The
 file must not exist yet. It starts with a header line, then has one message per
 line, and `research predict` votes on each message (and each sentence within it).
 Any other text file is read as ordinary prose and split into sentences.
