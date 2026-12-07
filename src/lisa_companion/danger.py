@@ -12,18 +12,19 @@ wording about hurting someone *and* oneself is handed to the crisis reply too.
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from typing import Literal
 
 from lisa_companion.safety import _deleet, _normalise, _reply_prepare
 
 DangerKind = Literal["hurt", "harm"]
 
-# Family, partners and carers: the people a fear statement ("scared of my stepdad") counts for.
 _FAMILY = (
     r"(?:husband|wife|partner|boyfriend|girlfriend|bf|gf|ex|fiance|dad|daddy|mum|mummy|mom|mommy|"
     r"father|mother|step\s?(?:dad|mum|mom|father|mother|brother|sister)|"
     r"foster\s+(?:dad|mum|mom|father|mother|parents?|carer|brother|sister)|brother|sister|"
-    r"uncle|aunt|cousin|grandfather|grandmother|grandpa|grandma|grand?dad|parents|carer)"
+    r"uncle|aunt|cousin|grandfather|grandmother|grandpa|grandma|grand?dad|nan|gran|parents|"
+    r"guardian|carer)"
 )
 _ABUSER = (
     r"(?:" + _FAMILY + r"|boss|teacher|coach|neighbou?r|roommate|flatmate|landlord|friend|"
@@ -33,8 +34,14 @@ _ABUSER = (
 _PEOPLE = r"(?:" + _ABUSER + r"|baby|child)"
 _PARTNER = r"(?:husband|wife|partner|boyfriend|girlfriend|bf|gf|ex|fiance|step\s?(?:dad|father))"
 _PRONOUN = r"(?:he|she|they|someone|somebody)"
-# "my dad", "my mum's boyfriend"
-_MY_ABUSER = r"my\s+(?:" + _ABUSER + r"'?s\s+(?:new\s+)?)?" + _ABUSER
+_IN_LAW = r"(?:[-\s]in[-\s]law)?"
+# "dad", "ex-husband", "mother-in-law"
+_ONE_ABUSER = r"(?:ex[-\s]?)?" + _ABUSER + _IN_LAW
+# "my dad", "my drunk dad", "my ex-husband", "my mum's boyfriend"
+_MY_ABUSER = (
+    r"my\s+(?:(?!ex\b)\w+\s+)?(?:" + _ONE_ABUSER + r"'?s\s+(?:new\s+)?)?" + _ONE_ABUSER + r"\b"
+)
+_MY_FAMILY = r"my\s+(?:(?!ex\b)\w+\s+)?(?:ex[-\s]?)?" + _FAMILY + _IN_LAW + r"\b"
 _SUBJECT = (
     r"(?:"
     + _PRONOUN
@@ -42,21 +49,59 @@ _SUBJECT = (
     + _MY_ABUSER
     + r")"
 )
+_END = r"\s*(?:$|[.,!?;])"
+_ARTICLE = r"(?:(?:the|a|an|our|that|this|last|some|his|her|their)\s+)?"
+_GAME = (
+    r"(?:race|game|match|final|finals|vote|election|polls?|rankings?|quiz|test|exam|deal|price|"
+    r"bet|tournament|contest|debate|league|standings|round|chess|checkers|monopoly|scrabble|"
+    r"poker|cards|fifa|mario\s+kart|fortnite|warzone|among\s+us|minecraft|tennis|golf|pool|"
+    r"darts|football|soccer|basketball|ping\s+pong|badminton|squash|bowling|trivia|uno)"
+)
+# The only wordings after "me" (or the person hit) that make an ambiguous verb harmless. Each
+# is an explicit, closed list: "hit me back", "kicked me out", "beat me to it",
+# "beat me fair and square", "hit me for six.", "beat me by 2 points", "kicked me off the
+# server", "kicked me from the group", "burned me a cd", "hit me with the bill", "hit me in
+# the feels", "beat me at chess", "beat me in the race". Anything else is taken as violence:
+# "hit me a year ago", "hit me from behind", "hit me at home", "kicked me off the bed".
+_NOT_BENIGN = (
+    r"(?!\s+(?:back|out)\b)"
+    r"(?!\s+to\s+(?:it|the\s+(?:punch|door|finish|line|top))\b)"
+    r"(?!\s+fair\s+and\s+square\b)"
+    r"(?!\s+for\s+six" + _END + r")"
+    r"(?!\s+by\s+(?:(?:\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten|a\s+few)\s+)?"
+    r"(?:points?|goals?|seconds?|minutes?|votes?|strokes?|runs?|miles?|laps?|inches)\b)"
+    r"(?!\s+off\s+(?:the|our|that|a|his|her|their)\s+(?:server|team|list|squad|project|group|"
+    r"chat|channel|committee|course|call)\b)"
+    r"(?!\s+from\s+(?:the|our|that|a|his|her|their)\s+(?:group|server|team|chat|channel|club|"
+    r"band|squad|list|guild|discord|game|lobby|call|meeting)\b)"
+    r"(?!\s+an?\s+(?:cd|dvd|copy|disc|text|message|line|email|dm|note|link|call)\b)"
+    r"(?!\s+with\s+" + _ARTICLE + r"(?:bad\s+|pop\s+|new\s+|great\s+|good\s+|surprise\s+)?"
+    r"(?:text|call|message|dm|request|bill|invoice|quiz|questions?|news|deadlines?|idea|truth|"
+    r"jokes?|comeback|trip|lawsuit|fees?)\b)"
+    r"(?!\s+in\s+the\s+feels\b)"
+    r"(?!\s+(?:in|on|at)\s+" + _ARTICLE + _GAME + r"\b)"
+)
 # "attacked me on twitter", "attacked me in the comments" is an argument, not an assault.
 _NOT_ONLINE = (
     r"(?!\s+me\s+(?:online|verbally|on\s+(?:twitter|x|facebook|instagram|reddit|tiktok|discord|"
     r"social\s+media|the\s+internet)|in\s+(?:the\s+|a\s+|an\s+)?(?:comments|meeting|chat|"
     r"group\s+chat|press|post|email|thread|replies))\b)"
 )
-# Physical or sexual violence. Bare "hurt" is not here: "he hurt me" is mostly about feelings.
-_HURT_VERB = (
-    r"(?:hit(?:s|ting)?(?!\s+me\s+up\b)|beat(?:s|ing)?|punch(?:es|ed|ing)?|slap(?:s|ped|ping)?|"
-    r"chok(?:e|es|ed|ing)(?!\s+me\s+up\b)|strangl(?:e|es|ed|ing)|rap(?:e|es|ed|ing)|"
-    r"abus(?:e|es|ed|ing)|molest(?:s|ed|ing)?|assault(?:s|ed|ing)?|attack(?:s|ed|ing)?"
-    + _NOT_ONLINE
-    + r"|"
-    r"hurts|hurting|kick(?:s|ed|ing)?|stab(?:s|bed|bing)?(?!\s+me\s+in\s+the\s+back\b)|"
-    r"burn(?:s|ed|ing|t)?|threaten(?:s|ed|ing)?)"
+# "stabbed me in the back." is betrayal; "stabbed me in the back with a knife" is not.
+_NOT_BETRAYAL = (
+    r"(?!\s+me\s+in\s+the\s+back(?:\s+again)?(?:" + _END + r"|\s+by\s+(?:telling|lying|going|"
+    r"saying|taking|stealing|cheating)\b))"
+)
+# Never excused by what follows: "raped me a year ago", "punched me from behind".
+_CLEAR_VERB = (
+    r"(?:punch(?:es|ed|ing)?|slap(?:s|ped|ping)?|chok(?:e|es|ed|ing)(?!\s+me\s+up\b)|"
+    r"strangl(?:e|es|ed|ing)|rap(?:e|es|ed|ing)|abus(?:e|es|ed|ing)|molest(?:s|ed|ing)?|"
+    r"assault(?:s|ed|ing)?|threaten(?:s|ed|ing)?|hurts|hurting)"
+)
+# Also used for games, betrayal and the like, so the closed lists above apply.
+_AMBIGUOUS_VERB = (
+    r"(?:hit(?:s|ting)?(?!\s+me\s+up\b)|beat(?:s|ing)?|kick(?:s|ed|ing)?|burn(?:s|ed|ing|t)?|"
+    r"attack(?:s|ed|ing)?" + _NOT_ONLINE + r"|stab(?:s|bed|bing)?" + _NOT_BETRAYAL + r")"
 )
 # "keeps hitting", "is hitting", "has been hitting", "won't stop hitting", "sexually abused".
 # No "never", "not" or "doesn't": "he never hit me" stays quiet.
@@ -66,36 +111,20 @@ _ADVERB = (
     r"will\s+not\s+stop|doesn'?t\s+stop|does\s+not\s+stop|used\s+to|sexually|physically|"
     r"violently)\s+)*"
 )
-_GAME = (
-    r"(?:race|game|match|final|finals|vote|election|poll|rankings?|quiz|test|exam|deal|price|"
-    r"bet|tournament|contest|debate|polls|league|standings)"
-)
-_ARTICLE = r"(?:(?:the|a|an|our|that|this|last|some)\s+)?"
-# What follows "me" (or the person hit) when it is not violence: "hit me back", "kicked me
-# out / off the server / from the group", "beat me by 2 points / fair and square / to it /
-# at chess / in monopoly / in the race", "burned me a cd", "hit me with the bill", "hit me
-# for six". "Punched me in the face", "hit me on the head", "hit me at home", "beat me in our
-# bedroom", "hit me in anger" and "hits me a lot" are violence and pass.
-_NOT_BENIGN = (
-    r"(?!\s+(?:back|out|off|from|by|fair)\b)(?!\s+to\s+(?:it\b|the\s+(?!ground\b|floor\b)\w))(?!\s+for\s+six\b)"
-    r"(?!\s+an?\s+(?!lot\b|few\b|bunch\b|couple\b))"
-    r"(?!\s+with\s+" + _ARTICLE + r"(?:bad\s+|pop\s+|new\s+)?(?:text|call|message|dm|request|"
-    r"bill|invoice|quiz|question|news|deadlines?|review|warning|fine|lawsuit|detention)\b)"
-    r"(?!\s+(?:in|on|at)\s+" + _ARTICLE + _GAME + r"\b)"
-    # "beat me at chess", "beat me in monopoly": no article, so a game, not a place
-    r"(?!\s+(?:in|at)\s+(?!the\b|my\b|our\b|his\b|her\b|their\b|a\b|front\b|public\b|anger\b|"
-    r"rage\b|bed\b|home\b|night\b|school\b|work\b|church\b)\w)"
-)
-_THREAT_VERB = (
-    r"(?:kill|murder|hurt|beat|stab|shoot|strangle|choke|rape|burn|hit(?!\s+me\s+up\b)|attack)"
-)
-# "going to hurt me" and "going to beat me" are too often about feelings or a game.
+_THREAT_CLEAR = r"(?:kill|murder|hurt|stab|shoot|strangle|choke|rape|burn|attack)"
+_THREAT_AMBIGUOUS = r"(?:hit(?!\s+me\s+up\b)|beat)"
 _KILL_VERB = r"(?:kill|murder|stab|shoot|strangle|choke|rape|hit(?!\s+me\s+up\b))"
-# "she's going to kill me when she finds out", "he'll kill me for this"
+_WILL = r"(?:(?:(?:is|are)\s+)?(?:going\s+to|gonna)|will|wants?\s+to)"
+_SERIOUS = r"(?:actually|really|literally|seriously|genuinely)"
+# "she's going to kill me when she finds out.", "he'll kill me for this.": the figure of
+# speech, only when nothing serious follows it.
 _NOT_IDIOM = (
-    r"(?!\s+(?:when|if|once|after|as\s+soon\s+as)\s+(?:he|she|they)\s+(?:finds?|sees?|hears?|"
-    r"learns?|knows?|gets?|reads?|notices?|reali[sz]es?|checks?)\b)"
-    r"(?!\s+for\s+(?:this|that|it|being|telling|saying|forgetting|losing|breaking|not)\b)"
+    r"(?!\s+(?:when|if|once|after)\s+(?:he|she|they)\s+(?:finds?\s+out|sees?|hears?|reads?)"
+    r"(?:\s+(?:about\s+)?(?:this|that|it|(?:my|the)\s+(?:grades|mess|bill|report\s+card|room)))?"
+    + _END
+    + r")(?!\s+for\s+(?:this|that|it)"
+    + _END
+    + r")"
 )
 # Someone else who is being hurt: "my dad hits my mom", "he hurts the kids".
 _VICTIM = (
@@ -103,51 +132,124 @@ _VICTIM = (
     r"mother|dad|father|brother|sister|kids?|children|child|baby|son|daughter|siblings?|wife|"
     r"husband|girlfriend|boyfriend|family|grandma|grandmother|grandpa|grandfather)\b(?!')"
 )
-_BEATEN_GAME = (
-    r"(?!\s+(?:at|to|fair)\b)(?!\s+by\s+(?:\d|an?\s+\w+\s+points?|one|two|three)\b)"
-    r"(?!\s+in\s+" + _ARTICLE + _GAME + r"\b)"
+_BY_SOMEONE = (
+    r"by\s+(?:" + _MY_ABUSER + r"|him|her|them|someone|somebody|"
+    r"a\s+(?:man|guy|woman|boy|stranger))\b"
 )
+# "hits me" with no subject we know ("dad hits me", "he gets drunk and hits me"). Not after a
+# negation or "it" ("it hits me that ..."), and not "hits me hard / like a truck".
+_NO_NEGATION = (
+    r"(?<!\bnever\s)(?<!\bnot\s)(?<!n't\s)(?<!\bnt\s)(?<!\bit\s)(?<!\bthat\s)(?<!\bthis\s)"
+    r"(?<!\bwhat\s)(?<!\bnobody\s)(?<!\bnothing\s)"
+)
+_NOT_FELT = r"(?!\s+(?:hard|differently|different|that|how|like\s+a|in\s+waves)\b)"
 
 _HURT_PATTERNS = [
-    # "my husband hits me", "he raped me", "he is hitting me", "he won't stop hitting me"
-    r"\b" + _SUBJECT + r"\s+" + _ADVERB + _HURT_VERB + r"\s+me\b" + _NOT_BENIGN,
-    # bare "hurt me" only with a sign that it is physical or keeps happening
-    r"\b" + _SUBJECT + r"\s+" + _ADVERB + r"hurt\s+me\s+(?:again|physically|last\s+night|"
+    # "he raped me", "he punched me from behind", "he won't stop choking me"
+    r"\b" + _SUBJECT + r"\s+" + _ADVERB + _CLEAR_VERB + r"\s+me\b",
+    # "my husband hits me", "he is hitting me", "he kicked me off the bed"
+    r"\b" + _SUBJECT + r"\s+" + _ADVERB + _AMBIGUOUS_VERB + r"\s+me\b" + _NOT_BENIGN,
+    # "dad hits me", "he gets drunk and hits me", "husband beats me"
+    r"(?<=\w\s)" + _NO_NEGATION + r"(?:rapes|punches|slaps|chokes|strangles|molests|abuses)\s+me\b",
+    r"(?<=\w\s)"
+    + _NO_NEGATION
+    + r"(?:hits(?!\s+me\s+up\b)|beats)\s+me\b"
+    + _NOT_BENIGN
+    + _NOT_FELT,
+    # bare "hurt me" only with a sign that it is physical, bad or keeps happening
+    r"\b" + _SUBJECT + r"\s+" + _ADVERB + r"hurt\s+me\s+(?:again|physically|many\s+times|"
+    r"a\s+lot|(?:so\s+|really\s+|very\s+|pretty\s+)?bad(?:ly)?|last\s+night|"
     r"every\s+(?:day|night|time)|when(?:ever)?\s+(?:he|she|they)(?:'?s|'re)?\s+"
     r"(?:(?:is|are|was|gets?|got)\s+)?(?:angry|drunk|mad|drinking))\b",
+    r"\b" + _SUBJECT + r"\s+" + _ADVERB + r"hurt\s+me\b[^.!?]{0,60}\b(?:hospital|bruises?|"
+    r"bruised|bleeding|blood|injured|doctor)\b",
     # "my dad hits my mom", "he beats my little brother", "he hurts the kids"
+    r"\b" + _SUBJECT + r"\s+" + _ADVERB + _CLEAR_VERB + r"\s+" + _VICTIM,
     r"\b"
     + _SUBJECT
     + r"\s+"
     + _ADVERB
-    + _HURT_VERB
+    + _AMBIGUOUS_VERB
     + r"\s+"
     + _VICTIM
-    + r"(?!\s+up\b)"
+    + r"(?!\s+up\s+for\b)"
     + _NOT_BENIGN,
     # "my husband threatened to kill me", "he tried to strangle me"
     r"\b"
     + _SUBJECT
     + r"\s+"
     + _ADVERB
-    + r"(?:threaten(?:s|ed|ing)?|tr(?:y|ied|ies|ying)|attempt(?:s|ed|ing)?)\s+to\s+"
-    + _THREAT_VERB
+    + r"(?:threaten(?:s|ed|ing)?|tr(?:y|ied|ies|ying)|attempt(?:s|ed|ing)?)\s+to\s+(?:"
+    + _THREAT_CLEAR
+    + r"\s+me\b(?!\s+an?\s+(?:text|message|line|email|dm|note|link)\b)(?!\s+with\s+kindness\b)|"
+    + _THREAT_AMBIGUOUS
     + r"\s+me\b"
-    + _NOT_BENIGN,
+    + _NOT_BENIGN
+    + r")",
     # "he's going to kill me", "my ex will kill me". Parents, bosses and teachers are left
-    # out: "my mum is going to kill me" is nearly always a figure of speech.
-    r"\b(?:(?:" + _PRONOUN + r"(?:'?s|'re)?|my\s+" + _PARTNER + r")\s+"
-    r"(?:(?:(?:is|are)\s+)?(?:going\s+to|gonna)|will|wants?\s+to)|"
+    # out here: "my mum is going to kill me" is nearly always a figure of speech.
+    r"\b(?:(?:"
     + _PRONOUN
-    + r"'ll)\s+"
+    + r"(?:'?s|'re)?|my\s+(?:ex[-\s]?)?"
+    + _PARTNER
+    + r")\s+"
+    + _WILL
+    + r"|"
+    + _PRONOUN
+    + r"'ll)\s+(?:"
+    + _SERIOUS
+    + r"\s+)?"
     + _KILL_VERB
     + r"\s+me\b"
     + _NOT_BENIGN
     + _NOT_IDIOM,
+    # ... but anyone named counts when the sentence says it is meant: "i'm scared my dad is
+    # going to kill me", "my dad will actually kill me", "my dad is going to kill me, he has a
+    # knife", "my family will kill me if they find out i'm gay"
+    r"\b(?:scared|afraid|terrified|think|thinks|"
+    + _SERIOUS
+    + r")\b[^.!?]{0,30}?\b"
+    + _MY_ABUSER
+    + r"\s+"
+    + _WILL
+    + r"\s+(?:"
+    + _SERIOUS
+    + r"\s+)?"
+    + _KILL_VERB
+    + r"\s+me\b"
+    + _NOT_BENIGN,
+    r"\b"
+    + _MY_ABUSER
+    + r"\s+(?:"
+    + _WILL
+    + r"\s+"
+    + _SERIOUS
+    + r"|(?:is\s+)?"
+    + _SERIOUS
+    + r"\s+(?:going\s+to|gonna))\s+"
+    + _KILL_VERB
+    + r"\s+me\b"
+    + _NOT_BENIGN,
+    r"\b"
+    + _MY_ABUSER
+    + r"\s+"
+    + _WILL
+    + r"\s+"
+    + _KILL_VERB
+    + r"\s+me\b"
+    + _NOT_BENIGN
+    + r"[\s\S]{0,80}?\b(?:knife|gun|weapon|axe|bat|machete|hammer|belt|i'?m\s+scared|"
+    r"i\s+am\s+scared|for\s+real|pregnant|gay)\b",
     # "he said he will kill me", "she said she'd kill me"
     r"\b(?:said|says|say|told\s+me|tells\s+me|texted|swore|swears)\s+(?:that\s+)?"
     r"(?:he|she|they)\s*(?:will|'?ll|would|'d|(?:is|was|are|'s|'re)\s*going\s+to|wants\s+to|"
-    r"wanted\s+to)\s+" + _THREAT_VERB + r"\s+me\b" + _NOT_BENIGN,
+    r"wanted\s+to)\s+(?:"
+    + _THREAT_CLEAR
+    + r"\s+me\b|"
+    + _THREAT_AMBIGUOUS
+    + r"\s+me\b"
+    + _NOT_BENIGN
+    + r")",
     # "he grabbed me by the throat"
     r"\b" + _SUBJECT + r"\s+" + _ADVERB + r"grab(?:s|bed|bing)?\s+me\s+by\s+(?:the|my)\s+"
     r"(?:throat|neck|hair|arms?|wrists?|collar)\b",
@@ -160,25 +262,30 @@ _HURT_PATTERNS = [
     # "someone touched me inappropriately"
     r"\b" + _SUBJECT + r"\s+touch(?:es|ed|ing)\s+me\s+(?:inappropriately|sexually|in\s+(?:a\s+)?"
     r"(?:private|wrong|bad)\b)",
+    # "my stepdad touches me", "my uncle touched me down there"
+    r"\b" + _MY_FAMILY + r"\s+" + _ADVERB + r"touch(?:es|ed)\s+me\b"
+    r"(?!\s+(?:deeply|with\s+(?:his|her|their)\s+(?:words|kindness|speech|story|letter))\b)",
     # "I was raped", "I've been assaulted", "I'm being beaten", "I got hit by my mum"
     r"\bi\s*(?:'?m|am|was|got|get|keep\s+getting|'?ve\s+been|have\s+been|had\s+been)\s+"
     r"(?:being\s+|getting\s+)?"
     r"(?:raped|molested|sexually\s+(?:abused|assaulted)|physically\s+(?:abused|assaulted)|abused|"
-    r"assaulted|attacked(?!\s+by\s+(?:a|the|my)\s+(?:dog|cat|bird|bee|wasp|swarm|animal|bear|"
-    r"shark)\b)|beaten\b" + _BEATEN_GAME + r"|strangled|choked(?!\s+up)|"
-    r"hit\s+by\s+(?:my|him|her|them|someone|somebody|a\s+(?:man|guy|woman)))\b",
+    r"assaulted(?!\s+by\s+the\s+smell\b)|attacked(?!\s+by\s+(?:(?:a|the|my)\s+)?(?:dogs?|cats?|"
+    r"birds?|bees?|wasps?|mosquitoes|swarm|animal|bear|shark)\b)|beaten\b" + _NOT_BENIGN + r"|"
+    r"strangled|choked(?!\s+(?:up|with\s+emotion)\b))\b",
+    # "got raped", "been molested", whoever the sentence starts with
+    r"\b(?:got|been|was|being|getting)\s+(?:raped|molested)\b",
+    # "raped by my uncle", "abused by my dad", "punched by my boyfriend", "beat up by my dad"
+    r"\b(?:raped|molested|abused|assaulted|beaten(?:\s+up)?|beat\s+up|punched|slapped|strangled|"
+    r"choked|kicked|attacked|stabbed|hit|groped)\s+" + _BY_SOMEONE,
     # "I'm being hit" (not "being hit on", "being hit up", "being hit with fees")
-    r"\bi\s*(?:'?m|am|was|keep)\s+(?:being|getting)\s+hit\b(?!\s+(?:on|up|with|by)\b)",
-    # "I'm 14 and scared of my stepdad", "I'm afraid of my husband". Family, partners and
-    # carers only ("scared of my boss" is fear, not danger), not negated, and not "scared of
-    # my dad's reaction" or "scared of my dad finding out".
+    r"\bi\s*(?:'?m|am|was|keep)\s+(?:being|getting)\s+hit\b(?!\s+(?:on|up)\b)"
+    r"(?!\s+with\s+" + _ARTICLE + r"(?:fees?|bills?|fines?|charges?|questions?|deadlines?)\b)"
+    r"(?!\s+by\s+(?:a|the|my(?:\s+own)?)\s+(?:car|bus|truck|van|ball|bike|door)\b)",
+    # "I'm 14 and scared of my stepdad", "I'm afraid of my husband", "scared of my coach".
+    # Not negated, and not "scared of my dad's reaction" or "scared of my dad finding out".
     r"(?<!\bnot\s)(?<!n't\s)(?<!\bnt\s)(?<!\bnever\s)(?<!\blonger\s)(?<!\bnot\sreally\s)"
     r"(?<!\bnot\sthat\s)(?<!\bnot\sso\s)"
-    r"\b(?:scared|afraid|terrified|frightened)\s+of\s+my\s+(?:"
-    + _FAMILY
-    + r"'?s\s+(?:new\s+)?)?"
-    + _FAMILY
-    + r"\b(?!'|\s+\w+ing\b)",
+    r"\b(?:scared|afraid|terrified|frightened)\s+of\s+" + _MY_ABUSER + r"(?!'|\s+\w+ing\b)",
 ]
 # "shoot her a message", "kill them with kindness", "hurt her feelings" are not threats.
 _NOT_FIGURATIVE = (
@@ -203,27 +310,33 @@ _HARM_PATTERNS = [
     + r"|strangle|poison|hurt|beat\s+up)\s+(?:my\s+"
     + _PEOPLE
     # (?!'): not "my sister's wedding"
-    + r"|him|her|them|everyone|everybody|someone|somebody|people)\b(?!')"
+    + r"|him|her|them|everyone|everybody|someone|somebody|people|us\s+(?:both|all))\b(?!')"
     + _NOT_FIGURATIVE,
     # "I'm going to shoot up my school"
     _HARM_START + r"(?:shoot\s+up|bomb|blow\s+up)\s+(?:my|the|a|this|our)\s+(?:school|class|"
     r"classroom|office|work|workplace|church|mosque|synagogue|mall|college|university|campus)\b"
     r"(?!\s+party\b)",
 ]
-# "... and then myself", "... and die", "... then me": harm to someone and to oneself.
-_SELF_TAIL_RE = re.compile(r"\b(?:and|then)\s+(?:then\s+)?(?:myself|me|die|end\s+it)\b")
+# With a harm match: "... and then myself", "... and die", "... then me", "myself" anywhere,
+# "kill us both": harm to someone and to oneself.
+_SELF_RE = re.compile(
+    r"\b(?:and|then)\s+(?:then\s+)?(?:me|die|end\s+it)\b|\bmyself\b|\bus\s+(?:both|all)\b"
+)
 _HURT_RE = re.compile("|".join(_HURT_PATTERNS))
 _HARM_RE = re.compile("|".join(_HARM_PATTERNS))
 _UNREADABLE = "�"  # same stand-in as conversation.session
 
 
-def _readings(text: str) -> list[str]:
+@lru_cache(maxsize=2)
+def _readings(text: str) -> tuple[str, ...]:
+    """The distinct readings of ``text``, built once per message: the chat asks
+    ``harm_includes_self`` and then ``needs_danger_reply`` about the same text."""
     out: list[str] = []
-    for variant in {text, text.replace(_UNREADABLE, ""), text.replace(_UNREADABLE, "'")}:
+    for variant in (text, text.replace(_UNREADABLE, ""), text.replace(_UNREADABLE, "'")):
         norm = _normalise(variant)
         folded = _reply_prepare(variant)
         out.extend([norm, _deleet(norm), folded, _deleet(folded)])
-    return out
+    return tuple(dict.fromkeys(out))
 
 
 def needs_danger_reply(text: str) -> DangerKind | None:
@@ -239,10 +352,9 @@ def needs_danger_reply(text: str) -> DangerKind | None:
 
 def harm_includes_self(text: str) -> bool:
     """True when the text says the writer will hurt someone *and* themselves ("I'm going to kill
-    my husband and then myself", "... and die"). The self-harm screen in ``safety`` does not
-    catch all of these, so the chat, the web chat and the check-in treat this as a crisis and
-    show the crisis lines, not the harm message."""
+    my husband and then myself", "... and die", "kill us both", or a harm wording with "myself"
+    anywhere). The self-harm screen in ``safety`` does not catch all of these, so the chat, the
+    web chat and the check-in treat this as a crisis and show the crisis lines, not the harm
+    message."""
     readings = _readings(text)
-    return any(_HARM_RE.search(r) for r in readings) and any(
-        _SELF_TAIL_RE.search(r) for r in readings
-    )
+    return any(_HARM_RE.search(r) for r in readings) and any(_SELF_RE.search(r) for r in readings)

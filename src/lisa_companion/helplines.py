@@ -77,7 +77,7 @@ def crisis_reminder(country: str | None = None) -> str:
 
 
 _HURT_INTRO = (
-    "I'm really sorry that is happening. You do not deserve to be hurt, and it is not your fault.\n"
+    "I'm really sorry that is happening. No one deserves to be hurt, and this is not your fault.\n"
     "I'm only a simple program, so I can't keep you safe, "
 )
 _HURT_WITH_LINES = "but these people can help, for free and in confidence:\n"

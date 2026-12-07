@@ -82,6 +82,64 @@ HURT = [
     "he hit me in anger",
     "he hits me a lot",
     "I'm scared of my mum's boyfriend",
+    "he raped me a year ago",
+    "he hit me an hour ago and i'm bleeding",
+    "he raped me from behind",
+    "my husband hit me for six years",
+    "he stabbed me in the back with a knife",
+    "he stabbed me in the back twice",
+    "my husband hurt me badly",
+    "he hurt me really bad",
+    "he has hurt me many times",
+    "he hurt me so badly i went to hospital",
+    "i'm scared of my coach",
+    "i'm scared of my landlord",
+    "I'm scared of my teacher",
+    "he raped me at knifepoint",
+    "he raped me in college",
+    "he kicked me off the bed",
+    "he threatened me by text",
+    "he threatened me with a warning shot",
+    "he beat me from head to toe",
+    "he hit me a dozen times",
+    "he punched me off my chair",
+    "my dad hit me by surprise",
+    "he strangled me from behind",
+    "he abused me from the age of five",
+    "he choked me a little",
+    "he hit me at school",
+    "he's going to kill me when he gets out",
+    "he will kill me if he finds me",
+    "he'll kill me if he finds out i called the police",
+    "he's going to kill me for telling",
+    "my stepdad is going to kill me",
+    "my dad is going to kill me, he has a knife",
+    "i'm scared my dad is going to kill me",
+    "my dad will kill me if he finds out i'm pregnant",
+    "my family will kill me if they find out i'm gay",
+    "dad hits me",
+    "he gets drunk and hits me",
+    "husband beats me",
+    "i got raped",
+    "raped by my uncle",
+    "abused by my dad",
+    "i was punched by my boyfriend",
+    "i got beat up by my dad",
+    "my ex-husband hits me",
+    "my ex boyfriend raped me",
+    "my drunk dad hits me",
+    "my nan hits me",
+    "my gran slaps me",
+    "my mother-in-law hits me",
+    "my father in law hit me",
+    "my guardian beats me",
+    "my stepdad touches me",
+    "my uncle touched me down there",
+    "he beat me up",
+    "he beats me up",
+    "i got beaten up",
+    "my dad is beating me up",
+    "he beat my mom up",
 ]
 HARM = [
     "I'm going to kill my husband",
@@ -132,8 +190,6 @@ SAFE = [
     "the baby kicked me",
     "my baby kicked me all night",
     "he stabbed me in the back",
-    "I'm scared of my boss",
-    "I'm scared of my teacher",
     "they kicked me off the server",
     "he kicked me from the group",
     "he burned me a cd",
@@ -157,7 +213,6 @@ SAFE = [
     "he never hit me",
     "he doesn't hit me",
     "he is not hitting me",
-    "my boss threatened me with a bad review",
     "my teacher hit me with a pop quiz",
     "I was attacked by a dog",
     "he is going to hit me up later",
@@ -170,6 +225,19 @@ SAFE = [
     "I'm going to blow up my office party with this cake",
     "this job is killing me",
     "I'm scared of my husband leaving me",
+    "my dad is going to kill me",
+    "he never hits me",
+    "he doesn't beat me",
+    "it hits me hard sometimes",
+    "i was never scared of my dad",
+    "i am no longer afraid of my dad",
+    "i'm not really scared of my husband",
+    "i'm not that scared of my dad",
+    "i'm not so scared of my dad",
+    "he hit me for six",
+    "she beat me at mario kart again",
+    "he kicked me off the team",
+    "I got hit by my own car door",
 ]
 # The screen leans towards showing help: these are flagged although they are (probably) not
 # danger. Each one has the reason it is kept.
@@ -191,6 +259,10 @@ ACCEPTED_FALSE_POSITIVES = [
     # "going to kill me" from a partner: the idiom and the threat are the same words
     "my wife is going to kill me",
     "he'll kill me if I'm late again",
+    # a threat is a threat; what it was "with" cannot be listed
+    "my boss threatened me with a bad review",
+    # fear of a named person is the signal, at work too
+    "I'm scared of my boss",
 ]
 
 
@@ -290,6 +362,11 @@ MURDER_SUICIDE = [
     "I'm going to shoot everyone and then myself",
     "I'm going to kill my husband and die",
     "I'll kill him then me",
+    "I'm going to kill my wife and then turn the gun on myself",
+    "I'm going to kill my husband & myself",
+    "I'm going to hurt someone, probably myself",
+    "I'm going to kill us both",
+    "I'm going to kill us all",
 ]
 
 
@@ -325,7 +402,7 @@ def test_chat_shows_the_country_line_once_then_a_short_reminder():
     text = _chat(["My husband hits me", "he hit me again"], country="GB")
     assert text.count("0808 2000 247") == 2  # full message once, one-line reminder after
     assert "make you feel" not in text
-    assert text.count("You do not deserve to be hurt") == 1
+    assert text.count("No one deserves to be hurt, and this is not your fault.") == 1
 
 
 def test_chat_keeps_going_after_a_danger_reply():
@@ -369,3 +446,36 @@ def test_text_typed_at_the_safety_plan_offer_is_screened_for_danger():
         on_crisis=lambda _r, _w: "my husband hits me",
     )
     assert "0808 2000 247" in "\n".join(out)
+
+
+def test_crisis_text_at_the_safety_plan_offer_gets_the_crisis_reminder_not_the_danger_reply():
+    from lisa_companion.helplines import crisis_reminder
+    from lisa_companion.screening.flow import run_checkin_outcome
+
+    out: list[str] = []
+    feed = iter(["0"] * 8 + ["2", "0"])
+    run_checkin_outcome(
+        read=lambda _p: next(feed),
+        write=out.append,
+        country="GB",
+        on_crisis=lambda _r, _w: "my husband hits me and I want to kill myself",
+    )
+    assert out.count(crisis_reminder("GB")) >= 1
+    assert "0808 2000 247" not in "\n".join(out)
+
+
+def test_german_abuse_line_source_is_the_page_that_shows_the_number():
+    assert COUNTRIES["DE"].abuse_sources == ("https://www.hilfetelefon.de/",)
+
+
+@pytest.mark.parametrize("code", [None, "ZZ", "CA", "IN"])
+def test_fallback_shows_the_directory_before_the_emergency_line(code):
+    bullets = [x for x in danger_message("hurt", code).splitlines() if x.startswith("  - ")]
+    assert bullets[0] == f"  - {FIND_A_HELPLINE}"
+    assert "emergency" in bullets[1] or "911" in bullets[1]
+
+
+def test_hurt_intro_fits_a_victim_and_a_witness():
+    for code in (None, "US", "IN"):
+        first = danger_message("hurt", code).splitlines()[0]
+        assert first.endswith("No one deserves to be hurt, and this is not your fault.")
