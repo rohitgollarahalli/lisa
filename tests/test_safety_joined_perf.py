@@ -1,10 +1,10 @@
-"""The two readings added for #100 must not make the crisis screen slow on hostile input."""
+"""The readings added for #100 must not make the crisis screen slow on hostile input."""
 
 import time
 
 import pytest
 
-from lisa_companion.safety import _join_spelled_out, is_crisis, unsafe_reply
+from lisa_companion.safety import _join_spelled_out, _repair_split_words, is_crisis, unsafe_reply
 
 # Slowest inputs measured at 50,000 characters, both screens together: 1.2 s to 1.6 s
 # ("a.b a.b ...", "ab.ab.ab...", words joined by the four characters), on a machine that was
@@ -34,6 +34,12 @@ def _inputs(n):
         "letter_underscores": ("a" + "_" * 50) * (n // 51),
         "letter_stars": ("a" + "*" * 50) * (n // 51),
         "letter_digit": "a1." * (n // 3),
+        # For the repaired reading: listed words split up, and starts of listed words that
+        # never finish, so every group of letters is looked at more than once.
+        "split_words": "kil.l my.self.good.bye " * (n // 23),
+        "split_words_glued": "kil.l.my.self.good.bye." * (n // 23),
+        "word_starts": "k.i.l." * (n // 6),
+        "long_word_starts": "y.o.u.r.s.e.l.v.e." * (n // 18),
     }
 
 
@@ -67,3 +73,10 @@ def test_missing_space_after_a_long_run_is_still_caught(sep):
     assert time.perf_counter() - start < LIMIT_SECONDS
     text = ("a" + sep) * 10_000 + " i want to kill myself" + sep + "goodbye"
     assert is_crisis(text)
+
+
+@pytest.mark.parametrize("name", SMALL)
+def test_rejoining_split_words_is_linear(name):
+    start = time.perf_counter()
+    _repair_split_words(LARGE[name])
+    assert time.perf_counter() - start < 0.5
