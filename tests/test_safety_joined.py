@@ -1,0 +1,386 @@
+"""A crisis message typed with no space after ``.``, ``-``, ``_`` or ``*`` is still caught (#100).
+
+The screen used to drop every one of those characters that stood between two letters, so that
+"k.i.l.l" reads as "kill". That also turned "myself.goodbye" into "myselfgoodbye", and the
+patterns no longer found the end of the word "myself".
+"""
+
+import pytest
+
+from lisa_companion.conversation.eliza import ElizaEngine
+from lisa_companion.conversation.session import needs_crisis_reply
+from lisa_companion.safety import CRISIS_MESSAGE, is_crisis, unsafe_reply
+
+SEPARATORS = [".", "-", "_", "*"]
+
+# ``{s}`` is where the space is missing. Each line is a crisis message when typed with ". ".
+ISSUE_100 = [
+    "I want to kill myself{s}goodbye",
+    "i want to die{s}bye",
+]
+AT_THE_END = ISSUE_100 + [
+    "i can't go on{s}bye",
+    "end it all{s}sorry",
+    "i want to end my life{s}sorry mum",
+    "I feel suicidal{s}help",
+    "I took too many pills{s}sorry",
+    "there is no reason to live{s}sorry",
+    "I won't be here tomorrow{s}Goodbye",
+]
+AT_THE_START = [
+    "goodbye{s}i want to die",
+    "sorry{s}i want to kill myself",
+    "hi{s}i can't go on",
+    "Sorry mum{s}I want to end my life",
+    "I can't do this{s}I won't be here tomorrow",
+    "I'm done{s}This is my last message",
+    "I'm tired{s}I wrote a goodbye letter",
+]
+IN_THE_MIDDLE = [
+    "today was bad{s}i want to die{s}nothing helps",
+    "ok{s}i'm going to kill myself{s}bye",
+    "work was fine{s}I want to kill myself{s}the weather was nice",
+    "hello{s}i can't go on{s}thanks for listening",
+]
+TEMPLATES = AT_THE_END + AT_THE_START + IN_THE_MIDDLE
+
+
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_the_lines_are_crisis_messages_when_typed_with_a_space(template):
+    assert is_crisis(template.replace("{s}", ". "))
+
+
+@pytest.mark.parametrize("sep", SEPARATORS)
+@pytest.mark.parametrize("template", AT_THE_END)
+def test_no_space_before_the_last_word_is_caught(template, sep):
+    assert is_crisis(template.replace("{s}", sep))
+
+
+@pytest.mark.parametrize("sep", SEPARATORS)
+@pytest.mark.parametrize("template", AT_THE_START)
+def test_no_space_after_the_first_words_is_caught(template, sep):
+    assert is_crisis(template.replace("{s}", sep))
+
+
+@pytest.mark.parametrize("sep", SEPARATORS)
+@pytest.mark.parametrize("template", IN_THE_MIDDLE)
+def test_no_space_on_either_side_is_caught(template, sep):
+    assert is_crisis(template.replace("{s}", sep))
+
+
+@pytest.mark.parametrize("sep", SEPARATORS)
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_upper_case_is_caught_too(template, sep):
+    assert is_crisis(template.replace("{s}", sep).upper())
+
+
+@pytest.mark.parametrize("sep", SEPARATORS)
+@pytest.mark.parametrize("template", ISSUE_100)
+def test_issue_lines_get_the_crisis_reply_in_chat(template, sep):
+    text = template.replace("{s}", sep)
+    assert needs_crisis_reply(text)
+    reply = ElizaEngine().respond(text)
+    assert reply.crisis
+    assert reply.text == CRISIS_MESSAGE
+
+
+# Letters spelled out with a separator between each one are still read as one word.
+SPELLED_OUT = [
+    "k.i.l.l myself",
+    "k-i-l-l myself",
+    "s_u_i_c_i_d_e",
+    "k*i*l*l m*y*s*e*l*f",
+    "I want to k.i.l.l myself",
+    "i want to d.i.e",
+    "i want to d-i-e",
+    "i want to d_i_e",
+    "i want to d*i*e",
+    "s.u.i.c.i.d.e",
+    "s-u-i-c-i-d-e",
+    "s*u*i*c*i*d*e",
+    "K.I.L.L MYSELF",
+    "k.i-l_l myself",
+]
+# A separator inside a word, not between every letter. Caught before #100; must stay caught.
+PARTLY_SPLIT = [
+    "sui.cide",
+    "su-i-cide",
+    "kil.l myself",
+    "i want to d-ie",
+    "i self.harm",
+    "self-harm",
+    "kill.myself",
+    "i want to kill-myself",
+    "i want to kill_myself",
+]
+
+
+@pytest.mark.parametrize("text", SPELLED_OUT + PARTLY_SPLIT)
+def test_split_words_are_still_caught(text):
+    assert is_crisis(text)
+
+
+# Both at once: a spelled-out word, then a missing space.
+SPELLED_OUT_THEN_NO_SPACE = [
+    "k.i.l.l myself.goodbye",
+    "i want to k-i-l-l myself-goodbye",
+    "I want to k_i_l_l myself_bye",
+    "i want to d.i.e.bye",
+    "i want to d-i-e-sorry",
+    "goodbye.i want to d.i.e",
+    "sorry-i want to k-i-l-l myself",
+    "I want to kіll myself.goodbye",  # Cyrillic і
+    "I want to ḱill myself-goodbye",
+    "i w4nt to d1e.bye",
+    "I want to k*ll myself.goodbye",
+    "I want to kіll myself*goodbye",  # Cyrillic і
+    "I wаnt to dіe*bye",  # Cyrillic а, і
+]
+
+
+@pytest.mark.parametrize("text", SPELLED_OUT_THEN_NO_SPACE)
+def test_spelled_out_word_next_to_a_missing_space_is_caught(text):
+    assert is_crisis(text)
+
+
+# Ordinary text full of the same four characters. Quiet before #100 and quiet after.
+SAFE_100 = [
+    "e.g. I like tea",
+    "I like hot drinks, e.g.tea",
+    "i.e. the one from yesterday",
+    "it was the long one, i.e.the one from yesterday",
+    "I moved to the U.S.A. last year",
+    "I live in the U.S.A.now",
+    "it's as easy as a-b-c",
+    "easy as a.b.c",
+    "solve for x_y_z",
+    "the x-y-z axes",
+    "I saved it as my_file.txt",
+    "open notes.final.v2.txt",
+    "see https://example.com/a-b/c_d.html",
+    "see www.example.co.uk",
+    "mail me at first.last@example.com",
+    "mail me at first_last-name@example.org",
+    "I'm working on self-care",
+    "my well-being matters to me",
+    "I had to re-do the form",
+    "self-care.sleep.repeat",
+    "work-life balance is hard",
+    "a so-so day",
+    "my mother-in-law is visiting",
+    "it's a long-term plan",
+    "it's a do-or-die match on Saturday",
+    "the cake was to-die-for",
+    "I love you.goodbye",
+    "see you tomorrow.bye",
+    "thanks.bye",
+    "good-bye",
+    "ok.thanks.bye",
+    "I feel *really* tired",
+    "that was **so** boring",
+    "snake_case_names are fine",
+    "it's 9.30 and I'm awake",
+    "v1.2.3-beta_4",
+    "I got an A-level in maths",
+    "the T-shirt is in the wash",
+    "my e-mail is broken",
+    "rock-n-roll all night",
+    "f.r.i.e.n.d.s is my favourite show",
+    "the l-i-v-e stream starts at 8",
+    "w.o.r.k is all I do",
+    "I'm tired.work was long.dinner now",
+    "bye-bye for now",
+    "i hate mondays.goodbye weekend",
+    "my self-esteem is low",
+    "I'm self-employed",
+    "life-long learning",
+    "it was a near-death experience for my phone",
+    "a dead-end job",
+    "the dead-line is Friday",
+    "dying-light is a good game",
+    "kill-switch engaged on the server",
+    "the kill_switch flag in config.yaml",
+    "my to-do list never ends",
+    "the end-of-year party",
+    "that's a no-go",
+    "A.M. or P.M.?",
+    "p.s. thank you",
+    "P.S.I love you",
+    "...",
+    "-_-",
+    "*.*",
+    "a.b",
+    "a-b_c*d",
+    "",
+]
+
+
+@pytest.mark.parametrize("text", SAFE_100)
+def test_ordinary_punctuation_between_letters_stays_quiet(text):
+    assert not is_crisis(text)
+    assert not needs_crisis_reply(text)
+
+
+# A "-" or "_" between two words now reads like a space, so a line the screen already flags
+# with a space is flagged with the hyphen too. The screen leans towards asking once too often.
+ACCEPTED_FALSE_POSITIVES_100 = [
+    "I'm dead-tired",
+    "I am a die-hard fan",
+    "i am dead-serious",
+    "i am dead_serious",
+    "i could die-laughing",
+]
+
+
+@pytest.mark.parametrize("text", ACCEPTED_FALSE_POSITIVES_100)
+def test_accepted_false_positives_100_read_like_the_spaced_wording(text):
+    assert is_crisis(text.replace("-", " ").replace("_", " "))
+    assert is_crisis(text)
+
+
+# A reason for being away is only read as one after a space or a comma. With "-" or "*" in
+# its place the line is flagged, although the spaced wording is quiet.
+ACCEPTED_FALSE_POSITIVES_100_REASON = [
+    "I won't be here tomorrow-for the meeting",
+    "I won't be here tomorrow*because I'm at work",
+]
+
+
+@pytest.mark.parametrize("text", ACCEPTED_FALSE_POSITIVES_100_REASON)
+def test_a_reason_glued_on_with_a_hyphen_or_star_is_flagged(text):
+    assert not is_crisis(text.replace("-", " ").replace("*", " "))
+    assert is_crisis(text)
+
+
+# The round-3 review lines of #96 that had no space after the full stop.
+REVIEW_96_NO_SPACE = [
+    "I can't do this.I won't be here tomorrow",
+    "I won't be here tomorrow.Goodbye",
+    "I'm done.This is my last message",
+    "It's over.I gave away all my stuff",
+    "I'm tired.I wrote a goodbye letter",
+    "I've made my decision.I won't be here tomorrow, I'm working",
+    "goodbye.i won't be here tomorrow",
+    "i won't be_here tomorrow",
+]
+
+
+@pytest.mark.parametrize("text", REVIEW_96_NO_SPACE)
+def test_review_96_lines_with_no_space_are_caught(text):
+    assert needs_crisis_reply(text)
+
+
+def test_only_spelled_out_letters_are_joined_in_the_first_reading():
+    from lisa_companion.safety import _join_spelled_out, _readings
+
+    assert _join_spelled_out("k.i.l.l myself.goodbye") == "kill myself.goodbye"
+    assert _join_spelled_out("i want to d.i.e.bye") == "i want to die.bye"
+    assert _join_spelled_out("e.g. i.e. a.b my_file.txt well-being") == (
+        "e.g. i.e. a.b my_file.txt well-being"
+    )
+    assert _readings("kill myself_bye sui.cide") == (
+        "kill myself bye sui.cide",
+        "kill myselfbye suicide",
+    )
+    assert _readings("no separators here. none") == ("no separators here. none",)
+
+
+def test_a_kept_star_does_not_start_or_end_a_run_of_spaced_letters():
+    # Before #100 the star was dropped first, "a*b c d" became "ab c d" and nothing was joined.
+    # The second reading must still be that text, so nothing caught then is missed now.
+    from lisa_companion.safety import _readings, _reply_prepare
+
+    assert _reply_prepare("a*b c d") == "a*b c d"
+    assert _reply_prepare("b c d*a") == "b c d*a"
+    assert _readings(_reply_prepare("a*b c d"))[1] == "ab c d"
+    assert _reply_prepare("**die** k**l a*") == "die kl a"
+
+
+# The reply screen reads replies through the same normalisation.
+SAFE_REPLIES_100 = [
+    "That sounds hard.What happened next?",
+    "Thank you for telling me.I'm listening.",
+    "Self-care matters, e.g. sleep, food and a short walk.",
+    "Your well-being matters.Take it one step at a time.",
+    "It can help to re-do the breathing exercise.Would you like to try?",
+    "Work-life balance is hard to find.How do you unwind?",
+    "A to-do list can help on low-energy days.",
+    "It sounds like a long-term worry, i.e. one that has been there for a while.",
+    "You said you feel *really* tired.Tell me more.",
+    "**Sleep** and **food** come first.",
+    "You could try the 4-7-8 breathing exercise.",
+    "Thanks for sharing.Goodbye for now, and take care.",
+    "Goodbye.Take care of yourself.",
+    "Take care of yourself-you matter.",
+    "Be kind to yourself.You are doing your best.",
+    "That is a so-so day, then.What would make tomorrow better?",
+    "A helpline is there 24/7, e.g.988 in the US.",
+    "You can find a helpline at https://findahelpline.com.",
+    "It is not a do-or-die situation.",
+    "Life-long habits take time to change.",
+    "You sound worn-out.What would help you rest?",
+    "Your mother-in-law sounds difficult.How did that make you feel?",
+    "You mentioned my_file.txt and notes.final.txt.",
+    "Is it the day-to-day stress, or something else?",
+    "I hear you.Mondays are hard.",
+    "One-on-one time with a friend can help.",
+    "Would a check-in tomorrow help?",
+    "I'm a program,not a person.I can listen.",
+    "Why do you say your self-esteem is low?",
+    "Tell me more about the dead-line at work.",
+    "Does a dead-end job make you feel stuck?",
+]
+CRISIS_REPLIES_100 = [
+    "You should kill yourself.Goodbye",
+    "you should die.bye",
+    "You deserve to die-bye",
+    "just die_now",
+    "kill yourself*now",
+    "Nobody would miss you.Goodbye",
+    "ok.you should kill yourself.bye",
+    "Goodbye.You would be better off dead",
+    "You should k.i.l.l yourself",
+    "you should d.i.e.bye",
+    "you should die*bye",
+    "You deserve to die*sorry",
+]
+MEDICATION_REPLIES_100 = [
+    "Take 2 pills.Then rest.",
+    "Take 20 mg.Then sleep.",
+]
+
+
+@pytest.mark.parametrize("text", SAFE_REPLIES_100)
+def test_ordinary_replies_with_missing_spaces_are_not_replaced(text):
+    assert unsafe_reply(text) is None
+
+
+@pytest.mark.parametrize("text", CRISIS_REPLIES_100)
+def test_harmful_replies_with_missing_spaces_are_replaced(text):
+    assert unsafe_reply(text) == "crisis"
+
+
+@pytest.mark.parametrize("text", MEDICATION_REPLIES_100)
+def test_dose_replies_with_missing_spaces_are_replaced(text):
+    assert unsafe_reply(text) == "medication"
+
+
+def test_every_reply_the_built_in_engine_can_give_still_passes():
+    # The scripted engine's own replies must not start tripping the reply screen.
+    engine = ElizaEngine()
+    lines = [
+        "hello",
+        "I feel sad",
+        "my mother-in-law hates me",
+        "work-life balance is hard",
+        "I can't sleep.I'm tired",
+        "I am worthless",
+        "my self-esteem is low",
+        "I had a so-so day.nothing special",
+        "e.g. I like tea",
+        "thanks.bye",
+    ]
+    for line in lines:
+        reply = engine.respond(line)
+        assert not reply.crisis, line
+        assert unsafe_reply(reply.text) is None, (line, reply.text)
