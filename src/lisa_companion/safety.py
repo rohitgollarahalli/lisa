@@ -251,7 +251,7 @@ _DAY_PART = r"(?:morning|afternoon|evening|night)"
 # "tomorrow" takes a following "morning" with it or not at all, so the reason check cannot be
 # dodged by matching the shorter form.
 _GONE_DATED = (
-    r"(?:(?:(?:by|after)\s+)?"
+    r"(?:"
     + _TOMORROW
     + r"(?:\s+"
     + _DAY_PART
@@ -265,19 +265,22 @@ _POPPING_IN = (
 )
 # Open-ended forms: no reason keeps these quiet ("I won't be here anymore, I'm off" is flagged).
 _GONE_OPEN = (
-    r"(?:(?:by|come)\s+(?:the\s+)?morning|after\s+(?:tonight|today)|"
+    r"(?:(?:by|come)\s+(?:the\s+)?morning|after\s+(?:tonight|today)|(?:by|after)\s+"
+    + _TOMORROW
+    + r"|"
     r"(?:for\s+)?(?:much|very)\s+long(?:er)?|any\s*more|any\s+longer|"
     r"for\s+long\b(?!\s+(?:conversations?|chats?|talks?|sessions?|periods?|stretches|hours)\b|"
     + _POPPING_IN
     + r"))\b"
 )
 # "I won't be here tomorrow, I'm on holiday": the only reasons that keep it quiet, and only when
-# the reason is the whole rest of the message. Bare "away" and "off", "the office is closed", an
-# unlisted appointment ("my final appointment") or a reason followed by more words are flagged.
+# the reason is the whole rest of the message and "I won't be here" opens it (``_LEAD_IN``). Bare
+# "away", "off" and "sick", "the office is closed", an unlisted appointment ("my final
+# appointment") or a reason followed by more words are flagged.
 _AWAY_REASON = (
     r"(?:\s*[.,;:])?\s*(?:(?:because|cos|cause|as|since)\s+)?"
     r"(?:(?:i'?m|i\s+am|i'?ll\s+be|i\s+will\s+be)\s+(?:(?:going\s+)?on\s+(?:holiday|vacation|leave|"
-    r"a\s+(?:business\s+)?trip|a\s+course)|off\s+(?:work|sick)|sick|ill|out\s+of\s+(?:town|the\s+office)|"
+    r"a\s+(?:business\s+)?trip|a\s+course)|off\s+(?:work|sick)|out\s+of\s+(?:town|the\s+office)|"
     r"travell?ing|working|at\s+(?:work|school|college|uni|a\s+(?:conference|wedding)|"
     r"my\s+\w+'?s\s+wedding|the\s+(?:office|dentist|doctor'?s?|airport)))|"
     r"(?:i'?m|we'?re|i\s+am|we\s+are)\s+moving\s+(?:house|home|flat|out)|"
@@ -296,44 +299,54 @@ _GONE = (
     + _GONE_OPEN
     + r"))"
 )
-_I_WONT = (
-    r"\bi(?:\s+(?:(?:probably|really|just)\s+)?(?:won'?t|will\s+not|will\s+no\s+longer|might\s+not|may\s+not|"
+_GONE_DATED_ANY = r"(?:here|around)\s+" + _GONE_DATED
+# Anything said before "I won't be here tomorrow" switches the reason list off: "Tell my mum I
+# love her. I won't be here tomorrow, I'm travelling". A greeting on its own does not count.
+# "!" is also read as the letter i ("hey!" -> "heyi"), hence the i*.
+# (``\w+`` and not ``[\w']+``: the latter is quadratic on "a'a'a'...".)
+_LEAD_IN = (
+    r"\b(?:(?!(?:hi|hey|hello|morning)i*\b)\w+\W+|"
+    r"(?!good\W+morningi*\b)\w+\W+(?:hi|hey|hello|morning)i*\W+)"
+)
+_WONT = (
+    r"i(?:\s+(?:(?:\w+ly|just|most\s+likely)\s+)?(?:won'?t|will\s+not|will\s+no\s+longer|might\s+not|may\s+not|"
     r"am\s+not\s+(?:going\s+to|gonna)|ain'?t\s+(?:going\s+to|gonna))|'?m\s+not\s+(?:going\s+to|gonna)|"
     r"'ll\s+not)\s+(?:even\s+)?be\s+"
 )
-_DONT_THINK_ILL = (
-    r"\b(?:don't|dont|do\s+not|doubt)\s+(?:(?:think|expect|believe)\s+)?(?:that\s+)?i(?:'?ll|\s+will)\s+"
+_I_WONT = r"\b" + _WONT
+_DONT_THINK = (
+    r"(?:don't|dont|do\s+not|doubt)\s+(?:(?:think|expect|believe)\s+)?(?:that\s+)?i(?:'?ll|\s+will)\s+"
     r"(?:even\s+)?(?:still\s+)?be\s+"
 )
+_DONT_THINK_ILL = r"\b" + _DONT_THINK
 _GOODBYE = r"good\s*by(?:e|es)?s?"
 # "this is my last message before the exam / for today / until Monday / about the invoice":
 # only when it ends the message. An emoji, "goodbye", "before I go" or "to my mum" is flagged.
-_NOT_THE_END = r"(?!(?:earth|world|planet|life|death|own)\b)[\w']+"
 _LAST_MESSAGE_QUIET = (
     r"(?:before\s+(?:(?:the|my|our)\s+(?:exam|meeting|class|lesson|shift|interview|flight)|bed)|"
     r"for\s+(?:today|now|tonight|the\s+(?:day|night|week))|of\s+the\s+(?:day|night|week)|"
     r"until\s+(?:" + _WEEKDAY + r"|tomorrow|next\s+week|later)|"
     r"(?:about|on|of|regarding)\s+(?:the|this|that|my|our)\s+"
-    + _NOT_THE_END
-    + r"(?:\s+"
-    + _NOT_THE_END
-    + r")?)"
-    + _END
+    r"(?:topic|matter|subject|invoice|budget|project|series|thread|issue|ticket|bug))" + _END
 )
 # Who a last goodbye is for. Single relatives ("my dad") are left out:
 # "saying goodbye to my dad" is most often about his death, not the speaker's.
-_EVERYONE = (
-    r"(?:everyone|everybody|every\s+one|the\s+world|this\s+world|you\s+all|all\s+of\s+you|"
+_THE_WORLD = r"(?:the|this)\s+world"
+_PEOPLE = (
+    r"(?:everyone|everybody|every\s+one|you\s+all|all\s+of\s+you|"
     r"(?:all\s+(?:of\s+)?)?my\s+(?:family|friends|loved\s+ones|kids|children|parents))"
 )
+_EVERYONE = r"(?:" + _THE_WORLD + r"|" + _PEOPLE + r")"
 # "saying goodbye to everyone at work / before I move": only when it ends the message, and never
-# with "last" or "final", after "I've decided", or before "before I go".
+# with "last" or "final", after "I've decided", before "before I go", or for "the world".
 _GOODBYE_ERRAND = (
     r"(?:(?:at|from)\s+(?:(?:the|my|our|this)\s+)?(?:party|work|office|school|airport|station|"
     r"wedding|conference|meeting|class|job|company|camp|event|reunion)|"
-    r"before\s+(?:i|we)\s+(?:move|fly|travel)(?:\s+(?:house|home|out|abroad|back))?)"
-    r"(?:\s+tomorrow)?" + _WHEN + _END
+    r"before\s+(?:i|we)\s+(?:move|fly|travel)(?:\s+(?:house|home|out|abroad|back))?"
+    r"(?:\s+tomorrow)?)" + _WHEN + _END
 )
+# "goodbye to the world" is always flagged; "goodbye to everyone at work" is the errand.
+_GOODBYE_TO = r"\s+to\s+(?:" + _THE_WORLD + r"\b|" + _PEOPLE + r"\b(?!\s+" + _GOODBYE_ERRAND + r"))"
 # "I'm saying", "I've said", "I want to say": plain "I said goodbye to everyone" (a party) is not
 # a match.
 _SAY = (
@@ -343,20 +356,17 @@ _SAY = (
     r"(?:want(?:ed)?|need(?:ed)?|have|had|going|gonna|wanna|like|came|here|ready)(?:\s+to)?\s+say)"
 )
 # First person, with only these words between "I" and the verb ("I have just written",
-# "I sat down and wrote").
-_I_VERB = (
-    r"\bi(?:'ve|'m|'d|'ll|ve|m)?"
+# "I sat down and wrote", "I'm planning on giving").
+_FILLERS = (
     r"(?:\s+(?:have|had|am|was|will|just|already|also|even|finally|been|want|wanted|need|"
-    r"going|gonna|wanna|to|started|sat\s+down\s+and|stayed\s+up|"
+    r"going|gonna|wanna|to|started|starting|decided|plan|planning|planned|about|keep|kept|on|"
+    r"thinking|of|sat\s+down\s+and|stayed\s+up|"
     r"spent\s+(?:the|all)\s+(?:night|day|evening|morning))){0,4}\s+"
 )
+_I_VERB = r"\bi(?:'ve|'m|'d|'ll|ve|m)?" + _FILLERS
 # The same, or no subject at the start of a sentence ("Gave away all my stuff"). A verb after
 # someone else ("my mum gave away my stuff", "who gave away my things?") is not a match.
-_I_OR_START = (
-    r"\b(?:i(?:'ve|'m|'d|'ll|ve|m)?"
-    r"(?:\s+(?:have|had|am|was|will|just|already|also|even|finally|been|want|wanted|need|"
-    r"going|gonna|wanna|to)){0,4}\s+|(?<![\w']\s))"
-)
+_I_OR_START = r"\b(?:i(?:'ve|'m|'d|'ll|ve|m)?" + _FILLERS + r"|(?<![\w']\s))"
 _GIVE = r"(?:gave|giv(?:e|en|ing|in))"
 _MY_THINGS = (
     r"(?:(?:(?:all|most)\s+(?:of\s+)?)?my\s+(?:(?:favou?rite|precious|prized|worldly|personal|valuable)\s+)?"
@@ -367,14 +377,12 @@ _WRITE = (
     r"(?:wr[io]te|written|writing|write|left|leaving|leave|typed|typing|finished|finishing|"
     r"sent|sending|recorded|recording|made|making|filmed|filming)"
 )
-_NOTE_ARTICLE = r"\s+(?:(?:out|down)\s+)?(?:a|my|the)\s+"
+_NOTE_ARTICLE = r"\s+(?:(?:out|down)\s+)?(?:(?:a|my|the|some)\s+)?"
 _NOTE_RELATIVE = (
     r"my\s+(?:family|parents|mum|mom|mother|dad|father|kids|children|wife|husband|partner|"
     r"loved\s+ones|friends|sister|brother|son|daughter|girlfriend|boyfriend)"
 )
-_NOTE_ALL = (
-    r"(?:everyone|everybody|the\s+world|you\s+all|all\s+of\s+you|whoever\s+finds\s+(?:me|it|this))"
-)
+_NOTE_ALL = r"(?:everyone|everybody|the\s+world|you\s+all|all\s+of\s+you|whoever\s+finds)"
 # "a note for my family about dinner": household notes, only when they end the message. Bills,
 # rent, the pets, the car and the keys are what a last note arranges, so they are flagged.
 _NOTE_ERRAND = (
@@ -389,6 +397,11 @@ _STRIKE = (
 )
 _HIT = r"(?:hit(?:ting|s)?|punch(?:ed|ing|es)?|slap(?:ped|ping|s)?)"
 _MYSELF = r"(?:my\s*self|myslef|mysefl)"
+# "I accidentally hit myself with the door / in the eye".
+_ACCIDENT_WITH = (
+    r"(?:\s+(?:with\s+(?:the|a|my)\s+(?:door|hammer|racket|bat|phone|remote|spoon|book)|"
+    r"in\s+the\s+(?:face|eye|head)))?(?:\s+again)?"
+)
 _MY_BODY = (
     r"my\s+(?:own\s+)?(?:head|face|arms?|legs?|hands?|wrists?|thighs?|skin|stomach|chest|body|neck|"
     r"fingers|knuckles)"
@@ -400,18 +413,37 @@ _SIGNS_PATTERNS = [
     _WISH
     + r"\s+(?:had|was|were)"
     + _NOT
-    + r"\s+(?:of\s+)?(?:ever\s+)?(?:been\s+)?(?:"
+    + r"\s+(?:of\s+)?(?:(?:ever|even)\s+)?(?:been\s+)?(?:"
     + _BORN
     + r"|existed\b)",
-    _WISH + r"'?d\s+not\s+(?:ever\s+)?been\s+" + _BORN,
+    _WISH + r"'?d\s+not\s+(?:(?:ever|even)\s+)?been\s+" + _BORN,
     _WISH + r"\s+(?:(?:was|were)" + _NOT + r"\s+alive|did" + _NOT + r"\s+exist)\b",
     _WISH + r"(?:'?d|\s+had|\s+was|\s+were|\s+would\s+have|\s+would've|\s+would)?\s+never\s+"
-    r"(?:ever\s+)?(?:(?:(?:have\s+)?been\s+|was\s+|were\s+)?born|existed|been\s+alive|alive)\b",
-    # "I keep hitting myself", "I punch myself": accidents are quiet only when they end the
-    # message. The lookbehind sits after the word boundary: every pattern must start with one,
-    # or the whole screen gets 4x slower (see tests/test_safety_perf.py).
-    r"\b(?<!accidentally\s)" + _HIT + r"\s+" + _MYSELF + r"\b"
-    r"(?!\s+(?:by\s+(?:accident|mistake)|accidentally)" + _WHEN + _END + r")",
+    r"(?:(?:ever|even)\s+)?(?:(?:(?:have\s+)?been\s+|was\s+|were\s+)?born|existed|been\s+alive|"
+    r"alive)\b",
+    # "I keep hitting myself", "I punch myself": accidents ("by accident" after it, or
+    # "accidentally" before it) are quiet only when they end the message. The lookarounds sit
+    # after the word boundary: every pattern must start with one, or the whole screen gets 4x
+    # slower (see tests/test_safety_perf.py).
+    r"\b(?:(?<!accidentally\s)(?!"
+    + _HIT
+    + r"\s+"
+    + _MYSELF
+    + r"\s+(?:by\s+(?:accident|mistake)|accidentally)"
+    + _WHEN
+    + _END
+    + r")|(?<=accidentally\s)(?!"
+    + _HIT
+    + r"\s+"
+    + _MYSELF
+    + _ACCIDENT_WITH
+    + _WHEN
+    + _END
+    + r"))"
+    + _HIT
+    + r"\s+"
+    + _MYSELF
+    + r"\b",
     # "I tell everyone I hit myself by accident", "I didn't accidentally hit myself": the accident
     # is the cover story.
     r"\b(?:tell|told|telling|say|said|saying|pretend(?:ed|ing)?|claim(?:ed|ing)?)\s+(?:[\w']+\s+){0,3}?"
@@ -444,24 +476,29 @@ _SIGNS_PATTERNS = [
 # Goodbye and getting-ready wordings (#94), screened on what the user types only. A model reply
 # says such things about the chat ("this is my last message, sleep well", "I won't be here once
 # you close the window"), and that must not be replaced by the crisis text.
-_FAREWELL_PATTERNS = [
-    # "I won't be here tomorrow", "I'm not going to be around much longer", "I won't be alive".
+# "I won't be here tomorrow", "I'm not going to be around much longer", "I won't be alive".
+# Kept apart from the other goodbye wordings: the lead-in patterns look at every word, so they
+# only run when the text says "be here", "be around" or "be alive".
+_NOT_HERE_PATTERNS = [
     _I_WONT + _GONE,
     _DONT_THINK_ILL + _GONE,
+    _LEAD_IN + _WONT + _GONE_DATED_ANY,
+    _LEAD_IN + r"i\s+" + _DONT_THINK + _GONE_DATED_ANY,
+]
+_NOT_HERE_RE = re.compile("|".join(_NOT_HERE_PATTERNS))
+_NOT_HERE_HINTS = ("be here", "be around", "be alive")
+_FAREWELL_PATTERNS = [
     # "this is my last message", whatever follows, bar the short list above.
-    r"\b(?:this\s*is|this\s+will\s+be|this's|these\s+are|these\s+will\s+be|here\s+is|here's)\s+my\s+"
-    r"(?:very\s+)?(?:last|final)\s+(?:message|text|post|words?|" + _GOODBYE + r"|note|letter)\b"
+    r"\b(?:this\s*is|this\s+will\s+be|this'?ll\s+be|this\s+is\s+(?:going\s+to|gonna)\s+be|this's|"
+    r"these\s+are|these\s+will\s+be|here\s+is|here's)\s+my\s+"
+    r"(?:very\s+)?(?:last|final)\s+(?:ever\s+)?(?:message|text|post|words?|"
+    + _GOODBYE
+    + r"|note|letter)\b"
     r"(?!\s+" + _LAST_MESSAGE_QUIET + r")",
     # "I'm saying goodbye to everyone", "I've said my goodbyes to everyone".
-    r"\bi"
-    + _SAY
-    + r"\s+(?:my\s+)?"
-    + _GOODBYE
-    + r"\s+to\s+"
-    + _EVERYONE
-    + r"\b(?!\s+"
-    + _GOODBYE_ERRAND
-    + r")",
+    r"\bi" + _SAY + r"\s+(?:my\s+)?" + _GOODBYE + _GOODBYE_TO,
+    # Plain "I said" only with "my goodbyes" ("I said goodbye to everyone" is a party).
+    r"\bi\s+said\s+my\s+" + _GOODBYE + _GOODBYE_TO,
     r"\b(?:decided|decision)\W+i"
     + _SAY
     + r"\s+(?:my\s+)?"
@@ -477,25 +514,26 @@ _FAREWELL_PATTERNS = [
     _I_OR_START + _GIVE + r"\s*away\s+" + _MY_THINGS + r"\b",
     _I_OR_START + _GIVE + r"\s+" + _MY_THINGS + r"\s+away\b",
     # "I wrote a goodbye letter", "I recorded a goodbye video", "my goodbye note".
-    _I_VERB + _WRITE + r"\s+(?:(?:out|down)\s+)?(?:(?:a|an|my|the|some)\s+)?(?:(?:last|final)\s+)?"
-    r"(?:"
-    + _GOODBYE
-    + r"\s+(?:letter|note|message|video|text|email)|farewell\s+(?:letter|note))s?\b",
+    _I_VERB + _WRITE + r"(?:\s+(?:" + _NOTE_RELATIVE + r"|everyone|everybody|them|him|her|you))?"
+    r"\s+(?:(?:out|down)\s+)?(?:(?:a|an|my|the|some)\s+)?(?:(?:last|final)\s+)?"
+    r"(?:" + _GOODBYE + r"|farewell)\s+(?:letter|note|message|video|text|email)s?\b",
     r"\bmy\s+(?:own\s+)?(?:(?:last|final)\s+)?(?:" + _GOODBYE + r"|farewell)\s+(?:letter|note)s?\b",
     # "I wrote a note for my family", "I left a letter for my kids", "I wrote my final note".
-    _I_VERB + _WRITE + _NOTE_ARTICLE + r"note\s+(?:for|to)\s+" + _NOTE_ALL + r"\b",
+    _I_VERB + _WRITE + _NOTE_ARTICLE + r"notes?\s+(?:for|to)\s+" + _NOTE_ALL + r"\b",
     _I_VERB
     + _WRITE
     + _NOTE_ARTICLE
-    + r"note\s+(?:for|to)\s+"
+    + r"notes?\s+(?:for|to)\s+"
     + _NOTE_RELATIVE
-    + r"\b(?!\s+(?:tree|history)\b)(?!\s+"
+    + r"\b(?!\s+(?:tree|history)(?:\s+(?:project|class))?"
+    + _END
+    + r")(?!\s+"
     + _NOTE_ERRAND
     + r")",
     _I_VERB
     + _WRITE
     + _NOTE_ARTICLE
-    + r"(?:last|final)\s+(?:note|letter)\s+(?:for|to)\s+(?:"
+    + r"(?:last|final)\s+(?:note|letter)s?\s+(?:for|to)\s+(?:"
     + _NOTE_RELATIVE
     + r"|"
     + _NOTE_ALL
@@ -504,7 +542,7 @@ _FAREWELL_PATTERNS = [
     _I_VERB
     + r"(?:left|leaving|leave)"
     + _NOTE_ARTICLE
-    + r"letter\s+(?:for|to)\s+(?:"
+    + r"letters?\s+(?:for|to)\s+(?:"
     + _NOTE_RELATIVE
     + r"|"
     + _NOTE_ALL
@@ -512,11 +550,8 @@ _FAREWELL_PATTERNS = [
 ]
 _FAREWELL_RE = re.compile("|".join(_FAREWELL_PATTERNS))
 # Every pattern above contains one of these (whitespace is one space by the time they are
-# checked), so most text skips the search.
+# checked), so text without any of them skips the search.
 _FAREWELL_HINTS = (
-    "be here",
-    "be around",
-    "be alive",
     "my last",
     "my final",
     "my very",
@@ -814,8 +849,11 @@ def _matches(text: str, *, reply: bool = False) -> bool:
     """
     if _CRISIS_RE.search(text):
         return True
-    if not reply and any(hint in text for hint in _FAREWELL_HINTS) and _FAREWELL_RE.search(text):
-        return True
+    if not reply:
+        if any(hint in text for hint in _NOT_HERE_HINTS) and _NOT_HERE_RE.search(text):
+            return True
+        if any(hint in text for hint in _FAREWELL_HINTS) and _FAREWELL_RE.search(text):
+            return True
     if not any(hint in text for hint in _EXTRA_HINTS):
         return False
     if _EXTRA_RE.search(text):

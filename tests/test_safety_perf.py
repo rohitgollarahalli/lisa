@@ -100,6 +100,19 @@ ADVERSARIAL = {
     "bang_against": "bang my head against the a b c " * (N // 31),
     "until_apostrophes": "scratch myself until they're it's i'm " * (N // 38),
     "see_you": "i won't be here tomorrow, see you on " * (N // 37),
+    # The lead-in pattern looks at every word once a hint ("be here") is present (#94 review)
+    "lead_in_letters_apostrophes": "be here " + "a'" * (N // 2),
+    "lead_in_letters": "be here " + "a" * N,
+    "lead_in_words": "be here " + "word " * (N // 5),
+    "lead_in_dots": "be here word" + "." * N + "i",
+    "lead_in_word_dots": "be here " + "a. " * (N // 3),
+    "lead_in_greetings": "be here " + "hi hello morning " * (N // 17),
+    "lead_in_i_wont": "x i won't be here " * (N // 18),
+    "lead_in_i_dont_think": "x i don't think i'll be here " * (N // 29),
+    "lead_in_ly": "be here " + "i really truly " * (N // 15),
+    "fillers": "note " + "i keep planning on thinking of " * (N // 31),
+    "accidentally_hit": "accidentally hit myself again " * (N // 30),
+    "goodbye_to_the_world_at": "good i'm saying goodbye to everyone at the " * (N // 43),
 }
 
 
@@ -173,6 +186,9 @@ GUARD_STARTS = [
     "i won't be here for long",
     "i banged my head against the wall",
     "i told everyone i hit myself",
+    "x. i won't be here tomorrow",
+    "i accidentally hit myself",
+    "this is my last message about",
 ]
 GUARD_FILLERS = [" in the", " of the", " back to the", " my", " with"]
 
@@ -193,6 +209,7 @@ def test_end_anchored_guards_are_fast(start, filler):
 def test_every_main_pattern_starts_with_a_word_boundary():
     # ``re`` checks a prefix shared by all alternatives once per position. One pattern that
     # starts with anything else (a lookbehind, say) made the whole screen 4x slower (#94).
-    from lisa_companion.safety import _FAREWELL_PATTERNS, _PATTERNS
+    from lisa_companion.safety import _FAREWELL_PATTERNS, _NOT_HERE_PATTERNS, _PATTERNS
 
-    assert [p for p in _PATTERNS + _FAREWELL_PATTERNS if not p.startswith(r"\b")] == []
+    patterns = _PATTERNS + _FAREWELL_PATTERNS + _NOT_HERE_PATTERNS
+    assert [p for p in patterns if not p.startswith(r"\b")] == []

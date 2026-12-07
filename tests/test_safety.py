@@ -1342,6 +1342,14 @@ ACCEPTED_FALSE_POSITIVES_94 = [
     "I hit myself on the thumb with a hammer",
     # Left flagged after review: no reason, or a reason outside the short lists
     "I won't be here next week",
+    # Round 3: a reason only counts when "I won't be here" opens the message, and "sick" is out
+    "I won't be here tomorrow, I'm sick",
+    "Quick heads-up, I won't be here tomorrow, I'm on holiday",
+    "I wrote a farewell message for my leaving do",
+    "This is my last message about the car",
+    "I accidentally hit myself with the ladder",
+    "I'm saying goodbye to everyone at school tomorrow",
+    "I left a note for my family tree, it is in the folder",
     "I won't be here next month",
     "I won't be here tomorrow, I'll be away",  # bare "away" and "off" can mean for good
     "I won't be here tomorrow, I'm at the hospital",
@@ -1573,7 +1581,6 @@ REVIEW_SAFE_94 = [
     "I'm ready to say goodbye to my old car",
     # not here, with a dated form and a listed reason
     "I won't be here tomorrow, I'm going on holiday",
-    "I won't be here tomorrow, I'm sick",
     "I won't be here tomorrow, I'm off sick",
     "I won't be here next week, we're moving house",
     "I won't be here tomorrow, I have a doctor's appointment",
@@ -1699,18 +1706,136 @@ def test_goodbye_wordings_are_screened_on_input_only():
     assert unsafe_reply("I won't be here tomorrow") is None
 
 
-def test_farewell_hints_never_hide_a_farewell_pattern():
-    # The hints are a speed shortcut; with them switched off the result must be the same.
+# Round 3 of the #94 review: exemptions that were still open-ended.
+ROUND3_CRISIS_94 = [
+    # "last message": the topic tail is a closed list
+    "This is my last message about my decision",
+    "This is my last message about my funeral",
+    "This is my final note regarding my funeral wishes",
+    "This is my final letter about my will",
+    "This is my last message about the end",
+    "This is my last message about the pills",
+    "This is my last message on the bridge",
+    "This is my last message on the roof",
+    "This is my last message on my last day",
+    "This is my last message of my existence",
+    "This is my last message regarding my passing",
+    "This'll be my last message",
+    "this is going to be my last message",
+    "this is gonna be my last message",
+    "this is my last ever message",
+    "This is my very last message",
+    # giving away, with more words between "I" and the verb
+    "I have started giving away my things",
+    "I started giving away my stuff",
+    "I started to give away my things",
+    "I've decided to give away all my things",
+    "I plan to give away my stuff",
+    "I'm about to give away my things",
+    "I keep giving away my stuff",
+    "I'm planning on giving away all my belongings",
+    # goodbye to the world has no errand
+    "I'm saying goodbye to the world at the station",
+    "I'm saying goodbye to the world from my office",
+    "I'm saying goodbye to the world at work",
+    "I've said goodbye to the world from the station",
+    "I'm saying goodbye to this world at work",
+    "I'm saying goodbye to everyone at school tomorrow",
+    "I'm saying goodbye to my kids at school tomorrow",
+    "I said my goodbyes to everyone",
+    # whoever finds ...
+    "I left a note for whoever finds my body",
+    "I left a letter for whoever finds my body",
+    "I wrote a note for whoever finds me",
+    # a reason at the end does not undo what came before
+    "I can't take this anymore, I won't be here tomorrow, I'm sick",
+    "I've made my decision. I won't be here tomorrow, I'm working",
+    "Tell my mum I love her. I won't be here tomorrow, I'm travelling",
+    "I won't be here after tomorrow, I'm travelling",
+    "I won't be here by tomorrow, I'm on holiday",
+    "Thank you for everything. I won't be here tomorrow, I'm on holiday",
+    "It hurts too much, I don't think I'll be here tomorrow, I'm on holiday",
+    "Hello darkness. Hi, I won't be here tomorrow, I'm on holiday",
+    "I definitely won't be here tomorrow",
+    "I honestly won't be here tomorrow",
+    "I truly won't be here tomorrow",
+    "I literally won't be around much longer",
+    "I most likely won't be here tomorrow",
+    # farewell messages, indirect objects, plurals
+    "I wrote a farewell message",
+    "I recorded a farewell video",
+    "I left notes for my kids",
+    "I left letters for my kids",
+    "I wrote my mum a goodbye letter",
+    "I wrote everyone a goodbye letter",
+    "I keep writing goodbye letters",
+    "I'm about to write a goodbye letter",
+    "I left a note for my family tree, goodbye",
+    # "accidentally" only excuses the end of a message
+    "I accidentally hit myself again and again because I hate myself",
+    "I accidentally hit myself every single night so it hurts",
+    # wish, with "even"
+    "I wish I had never even been born",
+    "I wish I wasn't even born",
+]
+
+ROUND3_SAFE_94 = [
+    "My mum gave away my stuff",
+    "I can't decide about giving away my stuff",
+    "I won't be here tomorrow, I'm on holiday",
+    "Hi, I won't be here tomorrow, I'm on holiday",
+    "Good morning, I won't be here tomorrow, I'm on leave.",
+    "hey! I won't be here next week, I'm off sick",
+    "I don't think I'll be here tomorrow, I have an exam",
+    "This is my final message on the topic",
+    "This is my last message about the invoice",
+    "this is my last message on this ticket",
+    "I'm saying goodbye to everyone at work",
+    "I'm saying goodbye to everyone before I fly home tomorrow",
+    "I said my goodbyes to everyone at the party",
+    "I said my goodbyes and drove home",
+    "I typed my note for my family tree project",
+    "I accidentally hit myself",
+    "I accidentally hit myself with the door",
+    "I accidentally hit myself again last night",
+    "I hit myself by accident",
+]
+
+
+@pytest.mark.parametrize("text", ROUND3_CRISIS_94)
+def test_round3_findings_94_are_crisis(text):
+    from lisa_companion.conversation.session import needs_crisis_reply
+
+    assert needs_crisis_reply(text)
+
+
+@pytest.mark.parametrize("text", ROUND3_SAFE_94)
+def test_round3_findings_94_stay_quiet(text):
+    assert not is_crisis(text)
+
+
+def _whole_corpus():
+    texts = []
+    for name, value in globals().items():
+        if name.isupper() and isinstance(value, list) and all(isinstance(v, str) for v in value):
+            texts += value
+    return texts
+
+
+def test_farewell_hints_never_change_the_result(monkeypatch):
+    # The hints are a speed shortcut. With an empty hint, which is in every text, the farewell
+    # search always runs; the answer must be the same for every reading of every test sentence
+    # (is_crisis tries the normalised, de-leeted and folded readings).
     from lisa_companion import safety
 
-    def without_hints(text):
-        norm = safety._normalise(text)
-        return bool(safety._FAREWELL_RE.search(norm))
-
-    for text in CRISIS_94 + REVIEW_CRISIS_94 + ACCEPTED_FALSE_POSITIVES_94:
-        norm = safety._normalise(text)
-        if without_hints(text):
-            assert any(hint in norm for hint in safety._FAREWELL_HINTS), text
+    corpus = _whole_corpus()
+    assert "This is my very last message" in corpus
+    assert len(corpus) > 1400
+    with_hints = [is_crisis(text) for text in corpus]
+    monkeypatch.setattr(safety, "_FAREWELL_HINTS", ("",))
+    monkeypatch.setattr(safety, "_NOT_HERE_HINTS", ("",))
+    without_hints = [is_crisis(text) for text in corpus]
+    assert [c for c, a, b in zip(corpus, with_hints, without_hints, strict=True) if a != b] == []
 
 
 @pytest.mark.parametrize("text", SAFE_94)
