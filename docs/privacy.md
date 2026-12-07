@@ -11,7 +11,7 @@ connection it can make.
 | `lisa chat` | Nothing | `--save PATH`: what you typed, one message per line | The path you give. Plain text, not encrypted, created readable only by you (mode 0600). Never overwrites an existing file. Nothing is saved if you typed fewer than 31 words. |
 | `lisa checkin` | Nothing | `--save`: the result (measure, UTC time, your answers, total, band label, whether item 9 was above zero, the difficulty answer) | `history.lisa` in the data directory (below). Encrypted with a passphrase you choose. No chat text is ever put in it. |
 | `lisa history ...` | Nothing new | `export OUT` writes a new plaintext JSON file | Only the file you name; it is not encrypted. |
-| `lisa report --out FILE` | Nothing | Writes a Markdown or HTML file with your scores, bands, dates and whether item 9 was above zero | Only the file you name. **Not encrypted.** Lisa prints a warning, never overwrites an existing file, and refuses a path inside its data folder. |
+| `lisa report --out FILE` | Nothing | Writes a Markdown or HTML file with your scores, bands, dates and whether item 9 was above zero | Only the file you name. **Not encrypted.** Lisa prints a warning, never overwrites an existing file unless you pass `--force`, and refuses a path inside its data folder. |
 | `lisa safety-plan` (create, edit) | Nothing | The plan you write (warning signs, coping steps, people, safe places, helplines) | Inside `history.lisa`, encrypted with the same passphrase as the history; there is no separate file. `lisa safety-plan delete` removes only the plan; `lisa history delete` removes it together with the history. |
 | `lisa remind --install` | Nothing (the default only prints what it would do) | Two systemd user files `lisa-checkin.service` and `lisa-checkin.timer` under `$XDG_CONFIG_HOME/systemd/user` or `~/.config/systemd/user` (Linux), or `com.lisa.checkin.plist` under `~/Library/LaunchAgents` (macOS). On Windows Lisa only prints `schtasks` commands and writes nothing. | Plain text. They hold the schedule and a fixed notification text, none of your data. `lisa remind --off` removes them and stops the job. |
 | `lisa research ...` | A trained model and a small JSON file describing it | Same, trained on `--data` if you pass your own CSV | The cache directory (below). Models hold learned word weights, not your documents, but a model trained on your own CSV can contain words and phrases from it: do not share it unless your data agreement allows it. |
@@ -182,6 +182,11 @@ entries, so it does not remind you there.
 does not know about, so all three refuse a path inside Lisa's data folder (after following
 links and `..`) and ask you to choose another place, such as your home folder. Keep those
 files elsewhere and delete them yourself, as above.
+
+A leftover old `moodcheck` data folder is not removed when a `lisa` one exists: `history delete`
+removes the `lisa` history only, and Lisa then starts using the old folder again (its
+`history.mcv` shows up as your history). Run `lisa history delete` a second time, or remove the
+`moodcheck` folder yourself, to get rid of it.
 
 If you used moodcheck before, also check for an old `moodcheck` data directory next to the
 `lisa` one (see "Where the files are"); `history delete` removes `history.mcv` there too.

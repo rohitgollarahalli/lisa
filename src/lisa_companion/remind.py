@@ -113,7 +113,10 @@ def installed_files(platform: str | None = None) -> list[Path]:
         names = [plist_path()]
     else:
         return []
-    return [p for p in names if p.is_file() or p.is_symlink()]
+    try:
+        return [p for p in names if p.is_file() or p.is_symlink()]
+    except OSError:  # an unreadable folder: we cannot tell, so say nothing
+        return []
 
 
 def leftover_note(platform: str | None = None) -> str | None:

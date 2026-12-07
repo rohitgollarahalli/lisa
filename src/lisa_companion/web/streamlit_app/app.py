@@ -525,7 +525,11 @@ def _delete_history() -> None:
         note = remind.leftover_note()
         state.delete_message = ("success", text + (" " + note if note else ""))
     else:
-        state.delete_message = ("info", "There was no saved history to delete.")
+        note = remind.leftover_note()
+        state.delete_message = (
+            "info",
+            "There was no saved history to delete." + (" " + note if note else ""),
+        )
 
 
 def _show_records(records: list[dict[str, Any]], country: str) -> None:

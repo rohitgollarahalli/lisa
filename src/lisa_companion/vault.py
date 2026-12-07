@@ -873,15 +873,20 @@ def _load_records(plain: bytes) -> tuple[list[dict[str, Any]], Plan | None]:
     return records, plan
 
 
-def _wipe_and_unlink(path: Path) -> None:
-    """Overwrite a file once with random bytes, fsync, unlink. A symlink is just unlinked."""
+def _wipe_and_unlink(path: Path, *, wipe_links: bool = True) -> None:
+    """Overwrite a file once with random bytes, fsync, unlink. A symlink is just unlinked.
+
+    A hard-linked file is overwritten too (``wipe_links``): for the history itself every name
+    is the user's own data. Pass False for temp copies, which are only unlinked, so a name
+    that points at someone else's file is not damaged.
+    """
     if path.is_symlink():
         path.unlink()
         return
     info = path.stat()
     if not stat.S_ISREG(info.st_mode):
         raise VaultError(f"{path.name} is not a regular file; refusing to delete it")
-    if info.st_nlink > 1:  # a hard link: overwriting would change the other name's content
+    if info.st_nlink > 1 and not wipe_links:
         path.unlink()
         return
     size = info.st_size
@@ -905,6 +910,16 @@ def _remove_lock_and_directory(directory: Path) -> None:
             directory.rmdir()
 
 
+def _delete_owned(present: list[Path], stale: list[Path], problems: list[str]) -> None:
+    """History files first (so a stray entry cannot keep them alive), then temp copies. An
+    entry that is not a regular file is reported in ``problems`` and skipped."""
+    for target, wipe_links in [*((p, True) for p in present), *((p, False) for p in stale)]:
+        try:
+            _wipe_and_unlink(target, wipe_links=wipe_links)
+        except VaultError as exc:
+            problems.append(str(exc))
+
+
 def delete_vault(directory: Path | None = None) -> bool:
     """Overwrite the history file (and stale temp files) once with random bytes, unlink them.
 
@@ -926,12 +941,26 @@ def delete_vault(directory: Path | None = None) -> bool:
         stale = [p for p in owned if p.name not in OWNED_FILE_NAMES]
         if not present and not stale:
             return False
-        with _locked(directory):
-            for target in [*stale, *present]:
-                _wipe_and_unlink(target)
-        _remove_lock_and_directory(directory)
+        problems: list[str] = []
+        lock = directory / LOCK_NAME
+        if lock.is_symlink() or (lock.exists() and not lock.is_file()):
+            # An odd entry where the lock should be: the history must not survive it.
+            problems.append(f"{LOCK_NAME} is not a regular file; left in place")
+            _delete_owned(present, stale, problems)
+        else:
+            with _locked(directory):
+                _delete_owned(present, stale, problems)
+            try:
+                _remove_lock_and_directory(directory)
+            except OSError as exc:
+                problems.append(f"cannot remove {LOCK_NAME}: {_why(exc)}")
         if any(path.exists() for path in paths):
             raise VaultError("the history file is still there after deleting it")
+        if problems:
+            raise VaultError(
+                "your history was deleted, but some other entries were left in place: "
+                + "; ".join(problems)
+            )
     except OSError as exc:
         raise VaultError(f"cannot delete the history file: {_why(exc)}") from None
     return True

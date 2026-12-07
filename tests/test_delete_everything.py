@@ -33,12 +33,28 @@ def _everything(directory):
 # --- one source of truth ---------------------------------------------------------------
 
 
-def test_every_file_a_writer_leaves_is_owned_and_listed(isolated_data_dir, fast_kdf):
+def test_files_left_by_the_real_writers_are_owned_and_listed(isolated_data_dir, fast_kdf):
+    seen: set[str] = set()
+    history = Vault.create(PASS, isolated_data_dir)
+    seen |= {p.name for p in isolated_data_dir.iterdir()}
+    history.add(_result())
+    seen |= {p.name for p in isolated_data_dir.iterdir()}
+    history.set_safety_plan({"warning_signs": ["a"]})
+    seen |= {p.name for p in isolated_data_dir.iterdir()}
+    history.change_passphrase("another long passphrase")
+    seen |= {p.name for p in isolated_data_dir.iterdir()}
+    history.clear_safety_plan()
+    seen |= {p.name for p in isolated_data_dir.iterdir()}
+    assert "history.lisa" in seen and vault.LOCK_NAME in seen, "the writers did not run"
+    assert all(vault.is_owned_name(name) for name in seen), seen
+    on_disk = {p.name for p in isolated_data_dir.iterdir()}
+    assert on_disk == {p.name for p in vault.owned_files(isolated_data_dir)}
+
+
+def test_hand_made_leftovers_are_all_listed(isolated_data_dir, fast_kdf):
     _everything(isolated_data_dir)
     on_disk = {p.name for p in isolated_data_dir.iterdir()}
-    assert on_disk, "the writers left nothing: the test is not testing"
     assert on_disk == {p.name for p in vault.owned_files(isolated_data_dir)}
-    assert all(vault.is_owned_name(name) for name in on_disk)
 
 
 def test_privacy_page_lists_every_owned_name_and_reminder_file():
@@ -109,6 +125,36 @@ def test_hard_linked_temp_file_does_not_damage_the_other_name(tmp_path, fast_kdf
     assert not d.exists()
 
 
+@pytest.mark.parametrize("name", ["history.lisa", "history.mcv"])
+def test_hard_linked_history_is_overwritten_not_just_unlinked(tmp_path, fast_kdf, name):
+    d = tmp_path / "lisa"
+    d.mkdir()
+    (d / name).write_bytes(b"SECRETDATA")
+    os.link(d / name, tmp_path / "backup")
+    assert vault.delete_vault(d) is True
+    assert b"SECRETDATA" not in (tmp_path / "backup").read_bytes()
+    assert not d.exists()
+
+
+@pytest.mark.parametrize("odd", ["tmp-dir", "tmp-fifo", "lock-dir", "lock-symlink"])
+def test_a_stray_entry_never_keeps_the_history_alive(tmp_path, fast_kdf, odd):
+    d = tmp_path / "lisa"
+    _everything(d)
+    (d / vault.LOCK_NAME).unlink()
+    if odd == "tmp-dir":
+        (d / ".history.lisa.dir.tmp").mkdir()
+    elif odd == "tmp-fifo":
+        os.mkfifo(d / ".history.lisa.fifo.tmp")
+    elif odd == "lock-dir":
+        (d / vault.LOCK_NAME).mkdir()
+    else:
+        (d / vault.LOCK_NAME).symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(vault.VaultError, match="history was deleted"):
+        vault.delete_vault(d)
+    assert not (d / "history.lisa").exists() and not (d / "history.mcv").exists()
+    assert not list(d.glob(".history.*.tmp")) or odd.startswith("tmp")
+
+
 @symlinks
 def test_symlinked_data_folder_is_refused(tmp_path, fast_kdf):
     real = tmp_path / "real"
@@ -120,7 +166,7 @@ def test_symlinked_data_folder_is_refused(tmp_path, fast_kdf):
     assert (real / "history.lisa").exists()
 
 
-def test_a_directory_with_a_temp_name_is_refused_not_deleted(tmp_path, fast_kdf):
+def test_a_directory_with_a_temp_name_is_left_alone(tmp_path, fast_kdf):
     d = tmp_path / "lisa"
     _everything(d)
     (d / ".history.lisa.dir.tmp").mkdir()
@@ -128,6 +174,20 @@ def test_a_directory_with_a_temp_name_is_refused_not_deleted(tmp_path, fast_kdf)
     with pytest.raises(vault.VaultError):
         vault.delete_vault(d)
     assert (d / ".history.lisa.dir.tmp" / "inner").exists()
+
+
+def test_old_moodcheck_folder_comes_back_after_delete(tmp_path, monkeypatch, fast_kdf):
+    """Known, documented, unchanged: the repro for the follow-up issue."""
+    monkeypatch.delenv("LISA_DATA_DIR", raising=False)
+    monkeypatch.delenv("MOODCHECK_DATA_DIR", raising=False)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    (tmp_path / "lisa").mkdir()
+    (tmp_path / "lisa" / "history.lisa").write_bytes(b"x")
+    (tmp_path / "moodcheck").mkdir()
+    (tmp_path / "moodcheck" / "history.mcv").write_bytes(b"y")
+    assert vault.delete_vault() is True
+    assert vault.default_data_dir() == tmp_path / "moodcheck"
+    assert (tmp_path / "moodcheck" / "history.mcv").exists()
 
 
 # --- reminders ------------------------------------------------------------------------
@@ -183,3 +243,16 @@ def test_safety_plan_delete_is_covered_by_history_delete(isolated_data_dir, fast
     # the plan lives in history.lisa, so one delete removes both
     vault.delete_vault(isolated_data_dir)
     assert not Vault.exists(isolated_data_dir)
+
+
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root ignores modes")
+def test_unreadable_reminder_folder_is_not_a_crash(homes, isolated_data_dir, fast_kdf, capsys):
+    _install_reminder(homes)
+    _everything(isolated_data_dir)
+    remind.systemd_dir().chmod(0)
+    try:
+        assert remind.leftover_note() is None
+        assert cli.main(["history", "delete", "--yes"]) == 0
+    finally:
+        remind.systemd_dir().chmod(0o700)
+    assert "Deleted." in capsys.readouterr().out
