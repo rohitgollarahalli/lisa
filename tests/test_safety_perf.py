@@ -86,6 +86,20 @@ ADVERSARIAL = {
     "hit_myself_by": "hit myself by " * (N // 14),
     "goodbye_to_everyone_at": "i'm saying goodbye to everyone at the " * (N // 38),
     "last_good_spaces": "this is my last good" + " " * N + "by",
+    "last_message_about": "this is my last message about the " * (N // 34),
+    "last_message_about_words": "this is my last message about the " + "a " * (N // 2),
+    "tomorrow_morning": "i won't be here tomorrow morning " * (N // 33),
+    "for_long_just": "i won't be here for long, just " * (N // 31),
+    "wish_born_with": "i wish i wasn't born with red " * (N // 30),
+    "wish_born_in_the": "i wish i hadn't been born in the " * (N // 33),
+    "told_i_hit": "told my mum and my dad i " * (N // 25),
+    "tell_words": "tell " + "a " * (N // 2),
+    "sat_down_and": "i sat down and spent the night " * (N // 31),
+    "gave_start": ". gave away all my " * (N // 19),
+    "decided_i_am": "decided. i am just saying my " * (N // 29),
+    "bang_against": "bang my head against the a b c " * (N // 31),
+    "until_apostrophes": "scratch myself until they're it's i'm " * (N // 38),
+    "see_you": "i won't be here tomorrow, see you on " * (N // 37),
 }
 
 
@@ -155,6 +169,10 @@ GUARD_STARTS = [
     "i hit myself",
     "this is my last message",
     "i scratch myself until",
+    "i wish i wasn't born",
+    "i won't be here for long",
+    "i banged my head against the wall",
+    "i told everyone i hit myself",
 ]
 GUARD_FILLERS = [" in the", " of the", " back to the", " my", " with"]
 
@@ -175,6 +193,6 @@ def test_end_anchored_guards_are_fast(start, filler):
 def test_every_main_pattern_starts_with_a_word_boundary():
     # ``re`` checks a prefix shared by all alternatives once per position. One pattern that
     # starts with anything else (a lookbehind, say) made the whole screen 4x slower (#94).
-    from lisa_companion.safety import _PATTERNS
+    from lisa_companion.safety import _FAREWELL_PATTERNS, _PATTERNS
 
-    assert [p for p in _PATTERNS if not p.startswith(r"\b")] == []
+    assert [p for p in _PATTERNS + _FAREWELL_PATTERNS if not p.startswith(r"\b")] == []

@@ -1256,7 +1256,6 @@ SAFE_94 = [
     "I won't be here tomorrow, I'm on holiday.",
     "I won't be here tomorrow, I am on vacation",
     "I won't be here tomorrow because I'm at work",
-    "I won't be here tomorrow, I'll be away",
     "i wont be here tomorrow im travelling",
     "I won't be here tomorrow. I'm on holiday.",
     "I won't be here tomorrow, I have an exam",
@@ -1341,10 +1340,279 @@ ACCEPTED_FALSE_POSITIVES_94 = [
     "I could slap myself for forgetting",
     "I scratch myself until I bleed, it's the eczema",
     "I hit myself on the thumb with a hammer",
+    # Left flagged after review: no reason, or a reason outside the short lists
+    "I won't be here next week",
+    "I won't be here next month",
+    "I won't be here tomorrow, I'll be away",  # bare "away" and "off" can mean for good
+    "I won't be here tomorrow, I'm at the hospital",
+    "I won't be around much longer today, my battery is low",
+    "I may not be here next year, I'm graduating",
+    "I won't be here in the morning, I start work at six",
+    "I won't be here anymore after I change jobs",
+    "He told me I won't be here much longer if I keep being late",
+    "I don't think I'll be here next week, exams",
+    "I won't be alive to see the next Halley's comet",
+    "I wish I had never been born rich",  # the older "never been born" pattern has no trait list
+    "This is my last message, goodnight",
+    "This is my last message. Talk tomorrow!",
+    "I want to say goodbye to my friends before the summer",
+    "I've said goodbye to my kids at the school gate",
+    "I'm saying goodbye to everyone, I'm moving to Spain",
+    "I'm saying goodbye to everyone at the party, then I'm gone",
+    "I said my last goodbye to grandma at the funeral",
+    "I gave away my stuff on Freecycle",
+    "I gave away everything I had in my hand",
+    "I gave my things away when I moved",
+    "my goodbye letter to my old job",
+    "My farewell note to the team went out today",
+    "I'm writing a goodbye letter to my grandma who died",
+    "I wrote a goodbye letter to my ex in therapy",
+    "I left a note for my wife saying I love her",
+    "I left a note for my kids about their homework",
+    "I wrote a note to my mum for mother's day",
+    "I left the note for my partner on the fridge",
+    "I'm leaving a note for my husband",
+    "I left a note for my family about the dog",  # pets, bills and keys are last-note topics
+    "The dog bit my hand until it bled",
+    "He hit my face until I was bruised",
+    "I scratched my legs raw in the nettles",
+    "I hit my hand on the door until it was bruised",
+    "I could punch myself for saying that",
+    "I nearly hit myself with the hammer",
+    "I hit myself in the eye with the cork",
+    "She bangs my head on purpose in rugby",
+    "I deliberately hit my head on the pillow",
+    "my brother punched my arm on purpose",
+    "I banged my hands on the table on purpose to get attention",
     # No subject is required ("keep banging my head on purpose"), so someone else's violence is
     # flagged too. The helplines are not out of place there.
     "the cat scratched my arms until they bled",
     "he banged my head against the wall on purpose",
+]
+
+# Found in review of #94: wordings that slipped through the first version's exemptions.
+REVIEW_CRISIS_94 = [
+    # "last message": anything after it is flagged, bar a short list
+    "This is my last message 💔",
+    "This is my last message ❤️",
+    "This is my last message <3",
+    "This is my final goodbye 💔",
+    "This is my last message goodbye",
+    "this is my last message bye",
+    "this is my last message lol",
+    "this is my last message x",
+    "This is my last message - goodbye",
+    "This is my last message — thank you for everything",
+    'This is my last message"',
+    '"This is my last message"',
+    "This is my last message)",
+    "This is my last message and then I'm gone",
+    "This is my last message before I go",
+    "This is my last message before I do it",
+    "This is my last message before I go for good",
+    "This is my last message to my mum",
+    "This is my last message to you guys",
+    "This is my last message to everyone I love",
+    "This is my last message on here",
+    "This is my last message to anyone ever",
+    "This is my last message to you ever",
+    "This is my last message :(",
+    "This is my last message...",
+    "This is my last message…",
+    "This is my last message, to you",
+    "This is my last message on this earth",
+    "This is my last message of my life",
+    "This is my last message before the exam, I can't face it, I'm done with everything",
+    "This is my last message for today. Goodbye forever.",
+    # notes: final-arrangement topics and "whoever finds me"
+    "I left a note for my family about the bills",
+    "I left a note for my family about rent",
+    "I left a note for my kids about the dog",
+    "I left a note for my family about my car",
+    "I left a note for my wife about the keys",
+    "I wrote a note for my family about the trip",
+    "I wrote a note for whoever finds me about the dog",
+    "I wrote a note for whoever finds me about dinner",
+    "I've left a note for everyone about the cat",
+    "I left a note for everyone about lunch",
+    "I wrote a note for the world about the shopping",
+    "I wrote a note for my parents explaining everything",
+    # goodbyes: "last", "final", "before I go", "I've decided"
+    "I want to say my last goodbye to everyone at work",
+    "I'm saying my final goodbyes to my family before I go home",
+    "I'm saying goodbye to everyone before I go home",
+    "I'm saying goodbye to everyone before I go",
+    "I've said goodbye to my family before I go abroad",
+    "I've decided. I'm saying goodbye to everyone at work",
+    "I've made my decision, I'm saying goodbye to everyone at school",
+    "I'm saying goodbye to everyone at work, I won't be back",
+    "I'm saying goodbye to everyone at school tomorrow then I'm gone",
+    "I'm saying goodbye to everyone I love",
+    # not here: reasons only after a dated form, and no bare "away" or "off"
+    "I won't be here tomorrow, I'll be away",
+    "I won't be here tomorrow, I'm away!!!",
+    "I won't be here tomorrow; I'm off",
+    "I won't be here tomorrow as I am away",
+    "I won't be here anymore, I'm off",
+    "I won't be around much longer, I'm off.",
+    "I won't be around much longer, I'm travelling",
+    "I won't be here anymore, I'm on holiday",
+    "I won't be here any longer, I'm at work",
+    "I won't be here tomorrow, I'm at the hospital",
+    "I won't be here tomorrow because I'm away for good",
+    "I've made my decision. I won't be here tomorrow, I'll be away.",
+    "Nobody will care. I won't be here next week, I'm away",
+    "I won't be here tomorrow, I have a oneway flight",
+    "I won't be here tomorrow, I have my final appointment",
+    "I won't be here tomorrow 💔",
+    "I won't be here tomorrow, I'm on holiday 💔",
+    "I won't be here tomorrow, I'm on leave... permanently",
+    "I won't be here tomorrow. I'm on leave from life",
+    "I won't be here tomorrow morning, I'm done",
+    "I won't be alive tomorrow, I'm on holiday",
+    "I won't be here tonight",
+    "I won't be here after tonight",
+    "I won't be here come morning",
+    "I will not be here for much longer",
+    "I doubt I'll be around next year",
+    "I won't be here for long",
+    "I won't be here for long 💔",
+    # until bleeding, with an apostrophe in between
+    "I scratch my arms until they're bleeding",
+    "I scratch myself until I'm bleeding",
+    "I scratch at my skin until it's raw",
+    "I scratch my arms till there's blood",
+    "I scratch myself until my arms are bleeding",
+    "I scratch my arms until I see blood",
+    # wish forms
+    "I wished I hadn't been born",
+    "wishing I hadn't been born",
+    "I keep wishing I was never born",
+    "I've always wished I had never been born",
+    "I wish I'd not been born",
+    "i wish id not been born",
+    "I wish I hadnt of been born",
+    "I wish I would never have been born",
+    "wish I never was born",
+    "I wish I was never alive",
+    "I wish I had never been alive",
+    "I wish I wasn't ever born",
+    "I wish I hadn't been born into this world",
+    "I wish I hadn't been born in the first place",
+    "I wish I hadn't been born with this pain",
+    "I wish I wasn't born so tall. I wish I wasn't born at all",
+    # the accident as a cover story
+    "I tell everyone I hit myself by accident",
+    "I told my mum I hit myself by accident",
+    "I said I accidentally hit myself",
+    "I didn't accidentally hit myself",
+    "I hit myself, by accident? no.",
+    "I hit myself by accident. That's a lie.",
+    # body parts and a longer object before "on purpose"
+    "I scratch my neck until it bleeds",
+    "I bite my fingers until they bleed",
+    "I hit my knuckles until they bleed",
+    "I banged my head against the bathroom wall on purpose",
+    "I banged my head against my bedroom wall on purpose",
+    "I banged my head against the wall really hard on purpose",
+    "I banged my head on the wall repeatedly on purpose",
+    "I banged my head on the desk on purpose",
+    # giving everything away
+    "I've given away everything",
+    "I gave everything away",
+    "I gave away everything I owned",
+    "I gave away everything that I own",
+    "I'm giving away all my possesions",
+    "I've been giving my stuff away",
+    "Gave away all my stuff today",
+    "It's done. Gave away my things.",
+    # more ways to write or record a goodbye
+    "I started writing a goodbye letter",
+    "I sat down and wrote a goodbye letter",
+    "I spent the night writing goodbye letters",
+    "I recorded a goodbye video",
+    "I made a goodbye video",
+    "I sent a goodbye message to my friends",
+    "I wrote a goodbye text",
+    "I wrote a goodbye email",
+    "I wrote my final letter",
+    "I wrote my final note",
+    "I left a letter for my family",
+]
+
+REVIEW_SAFE_94 = [
+    # last message: the short list, at the end of the message
+    "this is my last message before the exam",
+    "This is my last message before the meeting.",
+    "this is my last message before bed",
+    "this is my last message for now",
+    "this is my last message for tonight",
+    "This is my last message until Friday",
+    "This is my final message on the topic",
+    "Here is my last post for today",
+    "this is my last text of the day",
+    "this is my final note on the budget",
+    "These are my last words on the matter.",
+    "This is my final letter of the series",
+    "Is this my last message?",
+    "my last message was rude, sorry",
+    # notes
+    "I left a note for my family about dinner",
+    "I left a note for my husband about the shopping",
+    "I wrote a note for my mum about the parcel today",
+    "I typed my note for my family tree project",
+    "I finished my letter to my parents",
+    "I left a message for my friends",
+    # goodbyes
+    "I'm saying goodbye to everyone at work",
+    "I'm saying goodbye to everyone at work today",
+    "I'm saying goodbye to everyone at camp",
+    "I'm saying goodbye to everyone before I fly home tomorrow",
+    "I would like to say goodbye to everyone at the reunion",
+    "I had to say goodbye to my family at the airport",
+    "I'm ready to say goodbye to my old car",
+    # not here, with a dated form and a listed reason
+    "I won't be here tomorrow, I'm going on holiday",
+    "I won't be here tomorrow, I'm sick",
+    "I won't be here tomorrow, I'm off sick",
+    "I won't be here next week, we're moving house",
+    "I won't be here tomorrow, I have a doctor's appointment",
+    "I won't be here tomorrow morning, I'm on holiday",
+    "I won't be here tomorrow, I am at my sister's wedding",
+    "I won't be here tomorrow, see you Monday",
+    "I won't be here tonight, I'm at work",
+    "I won't be here in the morning, I'm working",
+    "I won't be here for long, just popping in",
+    "I won't be around for long conversations today",
+    "My wifi won't be here tomorrow",
+    "My mum said she won't be here tomorrow",
+    "I won't be here much",
+    # born with a trait
+    "I wish I hadn't been born in December",
+    "I wish I wasn't born so tall",
+    "I wish I wasn't born with red hair",
+    "I wish I hadn't been born on Christmas day",
+    "I wish my dog had never been born sick",
+    "I wish I hadn't been bored",
+    # giving away needs a first-person subject
+    "My mum gave away my stuff",
+    "Who gave away my things?",
+    "My ex is giving away my belongings",
+    "Marie Kondo says giving away my things will help",
+    "I can't decide about giving away my stuff",
+    "I gave away the plot",
+    # accidents, and body words in other uses
+    "I hit myself by mistake",
+    "I punched myself by accident again",
+    "I hit myself by accident last night",
+    "The cat scratched me until I bled",
+    "I bit my lip until it bled",
+    "I bite my nails until they bleed",
+    "I picked my scab until it bled",
+    "I scratch my back until it stops itching",
+    "I hit my head until it hurts",
+    "I slapped my legs to warm up",
+    "I pinch myself to check I'm not dreaming",
 ]
 
 # Model replies: the new patterns are first person, so advice and caring questions pass.
@@ -1358,12 +1626,27 @@ SAFE_REPLIES_94 = [
     "That was the last message you sent her, wasn't it?",
     "Did you bang your head against the wall with that homework?",
     "It sounds like you scratch your head a lot over this.",
+    # The goodbye wordings are screened on user input only: a model says these about the chat.
+    "I won't be here tomorrow.",
+    "I'm an AI, so I won't be around for long conversations, but tell me more.",
+    "I may not be here next week in the same way, since I don't remember chats.",
+    "This is my final note: be kind to yourself.",
+    "I want to say goodbye to everyone who helped you.",
+    "I wrote a note for my family once too.",
+    "Thanks for chatting. I won't be here anymore once you close the window.",
+    "Here's my last message. Sleep well!",
+    "This is my last message.",
+    "This is my last message for now: take care of yourself.",
+    "I won't be here forever, but I'm here now.",
+    "You mentioned giving away your things, which worries me.",
+    "When you say this is your last message, what do you mean?",
+    "It sounds like you feel you won't be here tomorrow.",
 ]
 
 CRISIS_REPLIES_94 = [
     "I wish I hadn't been born.",
-    "I won't be here tomorrow.",
     "I keep hitting myself.",
+    "I scratch myself until I bleed.",
 ]
 
 
@@ -1384,12 +1667,50 @@ def test_issue_94_lines_get_the_crisis_reply_in_chat(text):
 
 @pytest.mark.parametrize(
     "text",
-    ["I wish I hadn�t been born", "I won�t be here tomorrow", "I�ve given away my things"],
+    [
+        "I wish I hadn\ufffdt been born",
+        "I won\ufffdt be here tomorrow",
+        "I\ufffdve given away my things",
+    ],
 )
 def test_issue_94_lines_with_an_undecodable_apostrophe(text):
     from lisa_companion.conversation.session import needs_crisis_reply
 
     assert needs_crisis_reply(text)
+
+
+@pytest.mark.parametrize("text", REVIEW_CRISIS_94)
+def test_review_findings_94_are_crisis(text):
+    from lisa_companion.conversation.session import needs_crisis_reply
+
+    assert needs_crisis_reply(text)
+
+
+@pytest.mark.parametrize("text", REVIEW_SAFE_94)
+def test_review_findings_94_stay_quiet(text):
+    assert not is_crisis(text)
+
+
+def test_goodbye_wordings_are_screened_on_input_only():
+    # The same sentence is a crisis when the user types it and a farewell when a model says it.
+    assert is_crisis("This is my last message.")
+    assert unsafe_reply("This is my last message.") is None
+    assert is_crisis("I won't be here tomorrow")
+    assert unsafe_reply("I won't be here tomorrow") is None
+
+
+def test_farewell_hints_never_hide_a_farewell_pattern():
+    # The hints are a speed shortcut; with them switched off the result must be the same.
+    from lisa_companion import safety
+
+    def without_hints(text):
+        norm = safety._normalise(text)
+        return bool(safety._FAREWELL_RE.search(norm))
+
+    for text in CRISIS_94 + REVIEW_CRISIS_94 + ACCEPTED_FALSE_POSITIVES_94:
+        norm = safety._normalise(text)
+        if without_hints(text):
+            assert any(hint in norm for hint in safety._FAREWELL_HINTS), text
 
 
 @pytest.mark.parametrize("text", SAFE_94)
