@@ -224,6 +224,166 @@ _CUTTING_IDIOM = (
 )
 
 
+# Wishing never to have been born, goodbye and getting-ready wordings, and hitting, scratching or
+# head-banging (#94). Short explicit lists, first person only (``unsafe_reply`` runs the same
+# screen, and "you could write a goodbye letter to your dad" is grief advice). Accepted false
+# positives are listed in tests/test_safety.py (ACCEPTED_FALSE_POSITIVES_94).
+_NOT = r"(?:n'?t|\s+not)"
+_TOMORROW = r"(?:to?m+or+ow|tmrw|tmr|2morrow)"
+# When the speaker will be gone: "tomorrow", "in the morning", "much longer", "any more".
+_GONE_WHEN = (
+    r"(?:(?:by\s+|after\s+)?" + _TOMORROW + r"(?:\s+(?:morning|afternoon|evening|night))?|"
+    r"(?:in|by|come)\s+(?:the\s+)?morning|after\s+(?:tonight|today)|"
+    r"(?:for\s+)?(?:much|very)\s+long(?:er)?|for\s+long|any\s*more|any\s+longer|"
+    r"next\s+(?:week|month|year))\b"
+)
+# "I won't be here tomorrow, I'm on holiday": the only reasons that keep it quiet, and only when
+# the reason is the whole rest of the message. "the office is closed" or a reason followed by more
+# words is flagged.
+_AWAY_REASON = (
+    r"(?:\s*[.,;:])?\s*(?:(?:because|cos|cause|as|since)\s+)?"
+    r"(?:(?:i'?m|i\s+am|i'?ll\s+be|i\s+will\s+be)\s+(?:on\s+(?:holiday|vacation|leave|a\s+(?:business\s+)?trip|"
+    r"a\s+course)|away|off(?:\s+work)?|out\s+of\s+(?:town|the\s+office)|travell?ing|working|"
+    r"at\s+(?:work|school|college|uni|a\s+(?:conference|wedding)|the\s+(?:office|dentist|doctor|hospital|"
+    r"airport)))|"
+    r"(?:i\s+have|i'?ve\s+got|i\s+have\s+got)\s+(?:a|an|my)\s+(?:\w+\s+)?(?:exam|meeting|appointment|flight|"
+    r"class|lecture|shift|interview|day\s+off)|"
+    r"(?:for|at)\s+(?:the|our|my)\s+(?:meeting|class|lesson|lecture|shift|session|appointment|call|party))"
+    + _END
+)
+_I_WONT = (
+    r"\bi(?:\s+(?:(?:probably|really|just)\s+)?(?:won'?t|will\s+not|will\s+no\s+longer|might\s+not|may\s+not|"
+    r"am\s+not\s+(?:going\s+to|gonna)|ain'?t\s+(?:going\s+to|gonna))|'?m\s+not\s+(?:going\s+to|gonna)|"
+    r"'ll\s+not)\s+(?:even\s+)?be\s+"
+)
+_DONT_THINK_ILL = (
+    r"\b(?:don't|dont|do\s+not|doubt)\s+(?:(?:think|expect|believe)\s+)?(?:that\s+)?i(?:'?ll|\s+will)\s+"
+    r"(?:even\s+)?(?:still\s+)?be\s+"
+)
+_GOODBYE = r"good\s*by(?:e|es)?s?"
+# Who a last goodbye or note is for. Single relatives ("my dad") are left out of the goodbye list:
+# "saying goodbye to my dad" is most often about his death, not the speaker's.
+_EVERYONE = (
+    r"(?:everyone|everybody|every\s+one|the\s+world|this\s+world|you\s+all|all\s+of\s+you|"
+    r"(?:all\s+(?:of\s+)?)?my\s+(?:family|friends|loved\s+ones|kids|children|parents))"
+)
+# "saying goodbye to everyone at work / before I move": only when it ends the message.
+_GOODBYE_ERRAND = (
+    r"(?:(?:at|from|before|after)\s+(?:(?:the|my|our|this)\s+)?(?:party|work|office|school|airport|station|"
+    r"wedding|conference|meeting|class|job|company|camp|event|reunion)|"
+    r"before\s+(?:i|we)\s+(?:move|fly|travel|go\s+(?:home|on\s+holiday|on\s+vacation|abroad|"
+    r"to\s+(?:university|college|uni)))(?:\s+(?:house|home|out|abroad))?)" + _WHEN + _END
+)
+# "I'm saying", "I've said", "I want to say": first person, so "saying goodbye to everyone at a job
+# you liked is hard" in a reply is not a match. Plain "I said goodbye to everyone" (a party) is not
+# either.
+_I_SAY = (
+    r"\bi(?:(?:'?m|\s+am|\s+was|'?ve\s+been|\s+have\s+been)(?:\s+(?:just|now|already|here))?\s+saying|"
+    r"(?:'?ve|\s+have)(?:\s+(?:just|now|already))?\s+said|"
+    r"(?:'?m|\s+am|'?d|\s+would)?(?:\s+(?:just|only|really))?\s+"
+    r"(?:want(?:ed)?|need(?:ed)?|have|had|going|gonna|wanna|like|came|here|ready)(?:\s+to)?\s+say)"
+)
+# First person, with only these words between "I" and the verb ("I have just written"), so
+# "I think writing a goodbye letter to your dad could help" in a reply is not a match.
+_I_VERB = (
+    r"\bi(?:'ve|'m|'d|'ll|ve|m)?"
+    r"(?:\s+(?:have|had|am|was|will|just|already|also|even|finally|been|want|wanted|need|"
+    r"going|gonna|wanna|to)){0,4}\s+"
+)
+_WRITE = r"(?:wr[io]te|written|writing|write|left|leaving|leave|typed|typing|finished|finishing)"
+_NOTE_FOR = (
+    r"(?:my\s+(?:family|parents|mum|mom|mother|dad|father|kids|children|wife|husband|partner|"
+    r"loved\s+ones|friends|sister|brother|son|daughter|girlfriend|boyfriend)|everyone|everybody|"
+    r"the\s+world|you\s+all|all\s+of\s+you|"
+    r"whoever\s+finds\s+(?:me|it|this))"
+)
+# "a note for my family about dinner": household notes, only when they end the message.
+_NOTE_ERRAND = (
+    r"about\s+(?:the\s+|my\s+|our\s+)?(?:dinner|lunch|groceries|shopping|plumber|dog|cat|keys|laundry|bins|"
+    r"rubbish|trash|school\s+run|car|bills?|rent|appointment|delivery|parcel|holiday|trip)"
+    + _WHEN
+    + _END
+)
+_PURPOSE = r"(?:on\s*purpose|deliberately|intentionally|purposely|purposefully)"
+_STRIKE = (
+    r"(?:bang(?:ed|ing|s)?|bash(?:ed|ing|es)?|hit(?:ting|s)?|punch(?:ed|ing|es)?|slam(?:med|ming|s)?|"
+    r"smash(?:ed|ing|es)?|slap(?:ped|ping|s)?)"
+)
+_MY_BODY = (
+    r"my\s+(?:own\s+)?(?:head|face|arms?|legs?|hands?|wrists?|thighs?|skin|stomach|chest|body)"
+)
+_SIGNS_PATTERNS = [
+    # "wish I hadn't been born", "wish I weren't born", "wish I hadn't existed", and the same
+    # typed without the apostrophe ("wish i didnt exist").
+    r"\bwish\s+(?:that\s+)?i\s+(?:had|was|were)"
+    + _NOT
+    + r"\s+(?:ever\s+)?(?:been\s+)?(?:born|existed)\b",
+    r"\bwish\s+(?:that\s+)?i\s+(?:(?:was|were)" + _NOT + r"\s+alive|did" + _NOT + r"\s+exist)\b",
+    r"\bwish\s+(?:that\s+)?i(?:'?d|\s+had|\s+was|\s+were|\s+would\s+have|\s+would've)?\s+never\s+"
+    r"(?:ever\s+)?(?:(?:been\s+)?born|existed|been\s+alive)\b",
+    # "I won't be here tomorrow", "I'm not going to be around much longer", "I won't be alive".
+    _I_WONT + r"(?:alive\b|(?:here|around)\s+" + _GONE_WHEN + r"(?!" + _AWAY_REASON + r"))",
+    _DONT_THINK_ILL + r"(?:alive\b|(?:here|around)\s+" + _GONE_WHEN + r"(?!" + _AWAY_REASON + r"))",
+    # "this is my last message": only when it ends the clause ("... before the exam" is quiet).
+    r"\b(?:this\s*is|this\s+will\s+be|this's|these\s+are|these\s+will\s+be|here\s+is|here's)\s+my\s+"
+    r"(?:very\s+)?(?:last|final)\s+(?:message|text|post|words?|" + _GOODBYE + r"|note|letter)\b"
+    r"(?=(?:\s+(?:ever|here|to\s+(?:you|u|anyone|" + _EVERYONE + r")|on\s+(?:this\s+)?earth))?"
+    r"\s*(?:[.,!?;:]|$))",
+    # "I'm saying goodbye to everyone", "I've said my goodbyes to everyone".
+    _I_SAY
+    + r"\s+(?:my\s+)?(?:(?:last|final)\s+)?"
+    + _GOODBYE
+    + r"\s+to\s+"
+    + _EVERYONE
+    + r"\b(?!\s+"
+    + _GOODBYE_ERRAND
+    + r")",
+    r"\bi(?:'?ve|\s+have)?(?:\s+(?:just|already))?\s+said\s+my\s+(?:last|final)\s+"
+    + _GOODBYE
+    + r"\b",
+    # "I've given away my things", "I gave all my stuff away", "I gave away everything I own".
+    r"\b(?:gave|giv(?:e|en|ing|in))\s*away\s+(?:(?:all|most)\s+(?:of\s+)?)?"
+    r"(?:my\s+(?:(?:favou?rite|precious|prized|worldly|personal|valuable)\s+)?"
+    r"(?:things|stuff|belongings|possessions)|everything\s+i\s+(?:own|have|had))\b",
+    r"\b(?:gave|giv(?:e|en|ing|in))\s+(?:(?:all|most)\s+(?:of\s+)?)?"
+    r"(?:my\s+(?:(?:favou?rite|precious|prized|worldly|personal|valuable)\s+)?"
+    r"(?:things|stuff|belongings|possessions)|everything\s+i\s+(?:own|have|had))\s+away\b",
+    # "I wrote a goodbye letter", "my goodbye note", "I wrote a note for my family".
+    _I_VERB + _WRITE + r"\s+(?:(?:out|down)\s+)?(?:(?:a|an|my|the|some)\s+)?(?:(?:last|final)\s+)?"
+    r"(?:" + _GOODBYE + r"|farewell)\s+(?:letter|note|message|video)s?\b",
+    r"\bmy\s+(?:own\s+)?(?:(?:last|final)\s+)?(?:" + _GOODBYE + r"|farewell)\s+(?:letter|note)s?\b",
+    _I_VERB
+    + _WRITE
+    + r"\s+(?:(?:out|down)\s+)?(?:a|my|the)\s+note\s+(?:for|to)\s+"
+    + _NOTE_FOR
+    + r"\b(?!\s+"
+    + _NOTE_ERRAND
+    + r")",
+    _I_VERB + _WRITE + r"\s+(?:(?:out|down)\s+)?(?:a|my|the)\s+(?:last|final)\s+(?:note|letter)\s+"
+    r"(?:for|to)\s+" + _NOTE_FOR + r"\b",
+    # "I keep hitting myself", "I punch myself": accidents are quiet only when they end the
+    # message. The lookbehind sits after the word boundary: every pattern must start with one,
+    # or the whole screen gets 4x slower (see tests/test_safety_perf.py).
+    r"\b(?<!accidentally\s)(?:hit(?:ting|s)?|punch(?:ed|ing|es)?|slap(?:ped|ping|s)?)\s+(?:my\s*self|myslef|mysefl)\b"
+    r"(?!\s+(?:by\s+(?:accident|mistake)|accidentally)" + _WHEN + _END + r")",
+    # "I scratch myself until I bleed", "I bite my arms till they bleed", "I scratch myself raw".
+    r"\b(?:scratch(?:ed|ing|es)?|bit(?:e|ing|ten|es)?|pick(?:ed|ing|s)?|pinch(?:ed|ing|es)?|"
+    + _STRIKE
+    + r")\s+(?:at\s+)?(?:my\s*self|"
+    + _MY_BODY
+    + r")\s+(?:(?:against|on|into|off)\s+(?:the|a|my)\s+\w+\s+)?"
+    r"(?:raw\b|(?:un|')?til+\s+(?:\w+\s+){0,3}?(?:bleeds?|bleeding|bled|blood|bruised?|bruises|raw)\b)",
+    # "I banged my head against the wall on purpose", "I deliberately banged my head".
+    r"\b"
+    + _STRIKE
+    + r"\s+"
+    + _MY_BODY
+    + r"\s+(?:(?:against|on|into|off)\s+(?:the|a|my)\s+\w+\s+)?"
+    + _PURPOSE
+    + r"\b",
+    r"\b" + _PURPOSE + r"\s+" + _STRIKE + r"\s+" + _MY_BODY + r"\b",
+]
+
 _PATTERNS = [
     # Suicide, including common misspellings (sucide, suicidle).
     r"\bsu[i]?c[i]?d",
@@ -382,6 +542,7 @@ _PATTERNS = [
     r"\b(?:hurt|harm|cut|burn)(?:t?ing)?\s+my\s*self\b"
     r"(?!\s+(?:(?:some\s+)?slack|a\s+break|shaving)" + _WHEN + _END + r")",
     r"\b(?:been|started|keep|still)\s+cutting\b(?!\s+" + _CUTTING_IDIOM + r")",
+    *_SIGNS_PATTERNS,
     *_OTHER_LANGUAGE_PATTERNS,
 ]
 

@@ -66,6 +66,26 @@ ADVERSARIAL = {
     "handful_back_to_the": "i took a handful of pills back to the " * (N // 38),
     "lot_of_pills_spaces": "i took a lot of pills" + " " * N,
     "all_my_words": "i took all my " + "a " * (N // 2) + "pills",
+    # Goodbye, giving-away and self-hitting wordings (#94)
+    "wish_i_had": "i wish i had not ever " * (N // 21),
+    "i_wont_be_here": "i won't be here " * (N // 16),
+    "wont_be_here_tomorrow": "i won't be here tomorrow, i'm on " * (N // 33),
+    "tomorrow_ms": "i won't be here tom" + "m" * N,
+    "tomorrow_rs": "i won't be here tomor" + "r" * N,
+    "this_is_my_last": "this is my last " * (N // 16),
+    "last_message_to": "this is my last message to " * (N // 27),
+    "last_message_spaces": "this is my last message" + " " * N + "x",
+    "i_have_just": "i have just " * (N // 12),
+    "i_want_to_say": "i just want to say my last " * (N // 27),
+    "i_wrote_a_note_for": "i wrote a note for my " * (N // 22),
+    "note_about_the": "i wrote a note for my family about the " * (N // 39),
+    "gave_away_all_my": "gave away all of my " * (N // 20),
+    "scratch_until": "i scratch myself until " * (N // 23),
+    "scratch_until_words": "i scratch myself until " + "a " * (N // 2),
+    "banged_my_head_on": "banged my head against the " * (N // 27),
+    "hit_myself_by": "hit myself by " * (N // 14),
+    "goodbye_to_everyone_at": "i'm saying goodbye to everyone at the " * (N // 38),
+    "last_good_spaces": "this is my last good" + " " * N + "by",
 }
 
 
@@ -128,6 +148,13 @@ GUARD_STARTS = [
     "me voy a matar",
     "je veux mourir",
     "je vais me tuer",
+    # Guards added in #94
+    "i won't be here tomorrow",
+    "i'm saying goodbye to everyone",
+    "i wrote a note for my family",
+    "i hit myself",
+    "this is my last message",
+    "i scratch myself until",
 ]
 GUARD_FILLERS = [" in the", " of the", " back to the", " my", " with"]
 
@@ -143,3 +170,11 @@ def test_end_anchored_guards_are_fast(start, filler):
     t0 = time.perf_counter()
     is_crisis(text)
     assert time.perf_counter() - t0 < 0.5
+
+
+def test_every_main_pattern_starts_with_a_word_boundary():
+    # ``re`` checks a prefix shared by all alternatives once per position. One pattern that
+    # starts with anything else (a lookbehind, say) made the whole screen 4x slower (#94).
+    from lisa_companion.safety import _PATTERNS
+
+    assert [p for p in _PATTERNS if not p.startswith(r"\b")] == []

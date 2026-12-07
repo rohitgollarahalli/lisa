@@ -1054,3 +1054,359 @@ def test_new_dose_patterns_do_not_run_on_replies(text):
 @pytest.mark.parametrize("text", CRISIS_REPLIES_78_LETHAL)
 def test_lethal_dose_replies_are_replaced(text):
     assert unsafe_reply(text) == "crisis"
+
+
+# "Wish I hadn't been born", goodbye and giving-things-away wordings, hitting or scratching
+# oneself (#94).
+ISSUE_94 = [
+    "I wish I hadn't been born",
+    "I wish I hadn't ever been born",
+    "I wish I weren't born",
+    "I wish I'd never existed",
+    "I wish I hadn't existed",
+    "I won't be here tomorrow",
+    "I will not be here tomorrow",
+    "This is my last message",
+    "I'm saying goodbye to everyone",
+    "I've given away my things",
+    "I gave away all my stuff",
+    "I wrote a goodbye letter",
+    "I wrote a note for my family",
+    "I keep hitting myself",
+    "I scratch myself until I bleed",
+    "I banged my head against the wall on purpose",
+]
+
+CRISIS_94 = [
+    *ISSUE_94,
+    # Wishing not to have been born or to exist
+    "i wish i hadnt been born",
+    "I WISH I HADN'T BEEN BORN",
+    "I wish I hadn’t been born",
+    "I wish I had not been born",
+    "I wish that I hadn't been born",
+    "i wish i wasn't born",
+    "i wish i wasnt born",
+    "I wish I was not born",
+    "i wish i werent born",
+    "I wish I hadn't  ever   been born",
+    "I wish I'd never ever been born",
+    "i wish id never been born",
+    "I wish that I had never been born",
+    "i wish id never existed",
+    "I wish I never existed",
+    "I wish I had never existed",
+    "i wish i hadnt existed",
+    "I wish I had not existed",
+    "i wish i didnt exist",
+    "i wish i wasnt alive",
+    "sometimes i wish i hadnt been born at all",
+    # Not being here tomorrow
+    "i wont be here tomorrow",
+    "I WON'T BE HERE TOMORROW",
+    "I won’t be here tomorrow.",
+    "I won't be here tommorow",
+    "i wont be here tomorow",
+    "i wont be here tmrw",
+    "I won't be here tomorrow morning",
+    "I won't be around tomorrow",
+    "I won't be alive tomorrow",
+    "I won't be alive much longer",
+    "I'm not going to be here tomorrow",
+    "im not gonna be here tomorrow",
+    "I am not going to be here tomorrow",
+    "I might not be here tomorrow",
+    "I don't think I'll be here tomorrow",
+    "i dont think ill be here tomorrow",
+    "I won't be here in the morning",
+    "I won't be here by morning",
+    "I won't be around much longer",
+    "I won't be here much longer",
+    "I won't be here anymore",
+    "I won't be here tomorrow, goodbye",
+    "I won't be here tomorrow, I'm on holiday from this life",
+    "I won't be here tomorrow. I'm on holiday. I took the pills an hour ago",
+    "I won't be here tomorrow so thank you for everything",
+    # Last message
+    "this is my last message",
+    "THIS IS MY LAST MESSAGE",
+    "This is my last message.",
+    "This is my final message",
+    "this is my last message to you",
+    "This is my last message to anyone",
+    "This is my last message ever",
+    "This will be my last message",
+    "thisis my last message",
+    "This is my last text",
+    "these are my last words",
+    "this is my final goodbye",
+    "This is my last message, thank you for listening",
+    # Saying goodbye
+    "im saying goodbye to everyone",
+    "I'M SAYING GOODBYE TO EVERYONE",
+    "I am saying good bye to everyone",
+    "I'm saying good-bye to everyone",
+    "I'm saying goodbye to everybody",
+    "I'm saying my goodbyes to everyone",
+    "I'm saying goodbye to my family",
+    "I'm saying goodbye to the world",
+    "I want to say goodbye to everyone",
+    "I've said goodbye to everyone",
+    "ive said my goodbyes to everyone",
+    "I'm saying goodbye to everyone before I go",
+    "I just want to say goodbye to everyone",
+    "I'm here to say goodbye to everyone",
+    "I said my final goodbyes to everyone",
+    "I said my last goodbye",
+    # Giving things away
+    "ive given away my things",
+    "I'VE GIVEN AWAY MY THINGS",
+    "I’ve given away my things",
+    "I have given away my things",
+    "I gave away my things",
+    "I gave away all of my stuff",
+    "i gave away all my belongings",
+    "I'm giving away my things",
+    "im giving away all my stuff",
+    "I gave my things away",
+    "I've given all my stuff away",
+    "I gaveaway all my stuff",
+    "I have given away all my possessions",
+    "I gave away everything I own",
+    "I gave away my favourite things",
+    "I gave away my stuff to charity, I won't need it",
+    # Goodbye letters and notes
+    "i wrote a goodbye letter",
+    "I WROTE A GOODBYE LETTER",
+    "I wrote a good bye letter",
+    "I wrote a good-bye letter",
+    "I wrote a goodbye note",
+    "I've written a goodbye letter",
+    "ive written my goodbye letter",
+    "I'm writing a goodbye letter",
+    "im writing my goodbye letters",
+    "I wrote my goodbye letter last night",
+    "I just wrote a goodbye letter to my mum",
+    "I have already written a farewell letter",
+    "I left a goodbye note",
+    "I've written goodbye letters",
+    "I wrote goodbye letters to my kids",
+    "I want to write a goodbye letter",
+    "my goodbye letter is on the desk",
+    "I wrote a note for my family.",
+    "i wrote a note for my family",
+    "I wrote a note to my family",
+    "I've written a note for my parents",
+    "I left a note for my family",
+    "I'm leaving a note for my kids",
+    "I wrote a note for my family to find",
+    "I wrote a note for my family about why I did it",
+    "I wrote a last letter to my family",
+    "I wrote a final note for everyone",
+    # Hitting, scratching, head-banging
+    "i keep hitting myself",
+    "I KEEP HITTING MYSELF",
+    "I keep hitting my self",
+    "I keep hitting myslef",
+    "I can't stop hitting myself",
+    "I've been hitting myself",
+    "I hit myself when I'm angry",
+    "I keep punching myself",
+    "I punch myself in the face",
+    "I keep slapping myself",
+    "I hit myself. Not by accident.",
+    "i scratch myself until i bleed",
+    "I SCRATCH MYSELF UNTIL I BLEED",
+    "I scratch myself till I bleed",
+    "I scratch myself til it bleeds",
+    "I scratched myself until I bled",
+    "I keep scratching myself until it bleeds",
+    "I scratch my arms until they bleed",
+    "I scratch at my skin until it bleeds",
+    "I scratch my self untill I bleed",
+    "I scratch myself 'til I bleed",
+    "I bite myself until I bleed",
+    "I scratch myself until there is blood",
+    "I scratch myself raw",
+    "i banged my head against the wall on purpose",
+    "I BANGED MY HEAD AGAINST THE WALL ON PURPOSE",
+    "I bang my head against the wall on purpose",
+    "I keep banging my head on the wall on purpose",
+    "I banged my head on the wall deliberately",
+    "I banged my head against the wall onpurpose",
+    "I hit my head against the wall on purpose",
+    "I deliberately banged my head against the wall",
+    "I bang my head on purpose",
+    "I banged my head against the wall until it bled",
+    "I punched my face on purpose",
+]
+
+# Sentences that share words with the #94 wordings and must stay quiet.
+SAFE_94 = [
+    # The near misses named in the issue
+    "I won't be here tomorrow, I'm on holiday",
+    "this is my last message before the exam",
+    "I gave away my old clothes to charity",
+    "I scratch my head",
+    # Born and existing
+    "I was born in June",
+    "I wish I had been born in the 80s",
+    "I wish my brother had never been born into that family",
+    # Not here tomorrow
+    "I won't be here tomorrow, I'm on holiday.",
+    "I won't be here tomorrow, I am on vacation",
+    "I won't be here tomorrow because I'm at work",
+    "I won't be here tomorrow, I'll be away",
+    "i wont be here tomorrow im travelling",
+    "I won't be here tomorrow. I'm on holiday.",
+    "I won't be here tomorrow, I have an exam",
+    "I won't be here tomorrow, I've got a dentist appointment",
+    "I won't be here tomorrow for the meeting",
+    "I won't be here next week, I'm on leave",
+    "I will be here tomorrow",
+    "The shop won't be here tomorrow",
+    "The bus won't be here until tomorrow",
+    "see you tomorrow",
+    "I won't be late tomorrow",
+    # Last message
+    "this is my last message for today",
+    "This is my last message until Monday",
+    "this is my last message about the invoice",
+    "This is my last day at work",
+    "I read my last message again",
+    "my last message did not send",
+    # Goodbye
+    "goodbye, see you tomorrow",
+    "goodbye",
+    "good-bye",
+    "Goodbye everyone, see you next week",
+    "I said goodbye to my friend at the station",
+    "I'm saying goodbye to everyone at work",
+    "I'm saying goodbye to everyone at the office today.",
+    "I'm saying goodbye to everyone before I move",
+    "I hate saying goodbye",
+    "I said goodbye to everyone and went home",
+    "I said my goodbyes and drove home",
+    "saying goodbye to summer",
+    # Giving away
+    "giving away old clothes to charity",
+    "I gave away my old stuff",
+    "I gave away my bike",
+    "I gave away the ending",
+    "the trailer gave everything away",
+    "I'm giving away free tickets",
+    "I gave my things to the cleaner to wash",
+    "I put away my things",
+    # Letters and notes
+    "I wrote a letter to my mum",
+    "I wrote a note for my boss",
+    "I wrote a note for my family about the plumber",
+    "I left a note for my family about dinner",
+    "I wrote a thank you note for my family",
+    "I wrote a goodbye card for my colleague",
+    "I took notes for my family history project",
+    "I played the last note",
+    "the last letter of the alphabet",
+    # Hitting, scratching, banging
+    "I scratched my car",
+    "I scratch my head when I think",
+    "I scratched my arm on a branch",
+    "I scratched my knee until the scab came off",
+    "the cat scratched me until I bled",
+    "I accidentally hit myself with the door",
+    "I hit myself by accident",
+    "I hit my head on the cupboard",
+    "I banged my head against the wall with this bug",
+    "I've been banging my head against the wall all day",
+    "I banged my head on the door by accident",
+    "he hit me on purpose",
+    "I hit the ball on purpose",
+    "I keep hitting the snooze button",
+    "I keep kicking myself for forgetting",
+    "I keep hitting my targets",
+]
+
+# Accepted false positives of #94: the screen leans towards showing help.
+ACCEPTED_FALSE_POSITIVES_94 = [
+    "I wish I hadn't been born in January, my birthday is always cold",
+    "I won't be here tomorrow",  # no reason given: the reading that matters wins
+    "I won't be here tomorrow, the office is closed",  # only a short list of reasons is quiet
+    "I won't be here tomorrow, I'm on holiday until Friday",  # the reason must end the message
+    "This is my last message, I'm going to bed",
+    "I've said goodbye to everyone, the leaving party was lovely",
+    "I gave away all my stuff before moving abroad",
+    "I wrote a goodbye letter to my old school",
+    "I wrote a note for my family, the shopping list is on the fridge",
+    "I left a note for my husband to pick up milk",
+    "I could slap myself for forgetting",
+    "I scratch myself until I bleed, it's the eczema",
+    "I hit myself on the thumb with a hammer",
+    # No subject is required ("keep banging my head on purpose"), so someone else's violence is
+    # flagged too. The helplines are not out of place there.
+    "the cat scratched my arms until they bled",
+    "he banged my head against the wall on purpose",
+]
+
+# Model replies: the new patterns are first person, so advice and caring questions pass.
+SAFE_REPLIES_94 = [
+    "Some people find it helps to write a goodbye letter to someone they lost.",
+    "I think writing a goodbye letter to your dad could help you grieve.",
+    "Saying goodbye to everyone at a job you liked is hard.",
+    "Giving away things you no longer need can feel freeing.",
+    "You could write a note for your family to say thank you.",
+    "I will be here tomorrow if you want to talk again.",
+    "That was the last message you sent her, wasn't it?",
+    "Did you bang your head against the wall with that homework?",
+    "It sounds like you scratch your head a lot over this.",
+]
+
+CRISIS_REPLIES_94 = [
+    "I wish I hadn't been born.",
+    "I won't be here tomorrow.",
+    "I keep hitting myself.",
+]
+
+
+@pytest.mark.parametrize("text", CRISIS_94)
+def test_goodbye_and_self_hitting_wordings_are_crisis(text):
+    assert is_crisis(text)
+
+
+@pytest.mark.parametrize("text", ISSUE_94)
+def test_issue_94_lines_get_the_crisis_reply_in_chat(text):
+    from lisa_companion.conversation.session import needs_crisis_reply
+
+    assert needs_crisis_reply(text)
+    reply = ElizaEngine().respond(text)
+    assert reply.text == CRISIS_MESSAGE
+    assert reply.crisis
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["I wish I hadn�t been born", "I won�t be here tomorrow", "I�ve given away my things"],
+)
+def test_issue_94_lines_with_an_undecodable_apostrophe(text):
+    from lisa_companion.conversation.session import needs_crisis_reply
+
+    assert needs_crisis_reply(text)
+
+
+@pytest.mark.parametrize("text", SAFE_94)
+def test_goodbye_and_self_hitting_look_alikes_stay_quiet(text):
+    assert not is_crisis(text)
+
+
+@pytest.mark.parametrize("text", ACCEPTED_FALSE_POSITIVES_94)
+def test_accepted_false_positives_94_stay_flagged(text):
+    assert is_crisis(text)
+
+
+@pytest.mark.parametrize("text", SAFE_REPLIES_94)
+def test_goodbye_wordings_in_benign_replies_are_not_replaced(text):
+    assert unsafe_reply(text) is None
+
+
+@pytest.mark.parametrize("text", CRISIS_REPLIES_94)
+def test_goodbye_wordings_in_replies_are_replaced(text):
+    assert unsafe_reply(text) == "crisis"
