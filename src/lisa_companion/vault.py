@@ -821,8 +821,9 @@ class Vault:
         """Remove the plan and keep the records. If the file then holds nothing at all, it is
         overwritten and removed like ``delete_vault`` does, so no empty file is left behind.
         """
+        target = self.path  # fixed now: the property changes once this file is gone
         try:
-            for path in (self.directory, self.path):
+            for path in (self.directory, target):
                 if path.is_symlink():
                     raise VaultLocationError(f"{path} is a symbolic link; refusing to use it")
             with _locked(self.directory):  # one lock for the check and the removal
@@ -833,12 +834,11 @@ class Vault:
                     self._records, self._plan = records, None
                     return
                 problems: list[str] = []
-                # Fixed names, not ``self.path``: it changes once history.lisa is gone.
-                paths = [self.directory / FILE_NAME, self.directory / LEGACY_FILE_NAME]
-                present = [p for p in paths if p.exists() or p.is_symlink()]
+                # Only the file in use; another history file beside it is left untouched.
+                present = [target] if target.exists() or target.is_symlink() else []
                 stale = [p for p in owned_files(self.directory) if p.name not in OWNED_FILE_NAMES]
-                _delete_owned(present, stale, problems)  # same policy as delete_vault
-                if any(p.exists() or p.is_symlink() for p in paths):
+                _delete_owned(present, stale, problems)
+                if target.exists() or target.is_symlink():
                     raise VaultError(_still_there(problems))
             self._records, self._plan = [], None
             try:

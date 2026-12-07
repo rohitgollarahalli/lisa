@@ -295,13 +295,18 @@ def test_clear_plan_on_plan_only_vault_unlinks_hard_linked_temp_and_skips_odd(tm
     assert not (d / "history.lisa").exists()
 
 
-def test_clear_plan_with_stray_legacy_file_beside_history_is_a_full_delete(tmp_path, fast_kdf):
+def test_clear_plan_leaves_another_history_file_untouched(tmp_path, fast_kdf):
     d = tmp_path / "lisa"
-    history = Vault.create(PASS, d)
+    other = tmp_path / "other"
+    old = Vault.create(PASS, other)
+    old.add(_result())
+    history = Vault.create(PASS, d)  # history.lisa holding only a plan
+    (d / "history.mcv").write_bytes((other / "history.lisa").read_bytes())  # a real history
+    kept = (d / "history.mcv").read_bytes()
     history.set_safety_plan({"warning_signs": ["a"]})
-    (d / "history.mcv").write_bytes(b"x")  # same policy as delete_vault: both names go
-    history.clear_safety_plan()
-    assert not d.exists()
+    history.clear_safety_plan()  # no false "still there" error
+    assert not (d / "history.lisa").exists()
+    assert (d / "history.mcv").read_bytes() == kept
     assert history.safety_plan() is None
 
 
@@ -311,11 +316,6 @@ def test_still_there_error_names_the_reason(tmp_path, fast_kdf):
     (d / "history.mcv").mkdir()
     with pytest.raises(vault.VaultError, match="not a regular file"):
         vault.delete_vault(d)
-    history = Vault.create(PASS, tmp_path / "other")
-    history.set_safety_plan({"warning_signs": ["a"]})
-    (tmp_path / "other" / "history.mcv").mkdir()
-    with pytest.raises(vault.VaultError, match="not a regular file"):
-        history.clear_safety_plan()
 
 
 def test_swap_between_stat_and_open_is_refused(tmp_path, monkeypatch):
