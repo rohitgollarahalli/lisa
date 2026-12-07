@@ -9,8 +9,11 @@ from lisa_companion.conversation.eliza import ElizaEngine
 from lisa_companion.conversation.session import run
 from lisa_companion.danger import needs_danger_reply
 from lisa_companion.helpline_data import COUNTRIES
-from lisa_companion.helplines import danger_message
+from lisa_companion.helplines import FIND_A_HELPLINE, danger_message
 from lisa_companion.safety import CRISIS_MESSAGE, is_crisis
+
+# Compared as a whole line: a substring test on a URL trips CodeQL's URL-check rule.
+DIRECTORY_LINE = f"  - Find a free, confidential helpline at {FIND_A_HELPLINE}"
 
 HURT = [
     "My husband hits me",
@@ -137,7 +140,7 @@ def test_self_harm_wins_over_danger():
 def test_danger_message_has_emergency_line_and_directory(kind, code):
     message = danger_message(kind, code)
     assert any(w in message for w in ("emergency", "call 911", "call 999", "call 000", "call 111"))
-    assert "https://findahelpline.com" in message
+    assert DIRECTORY_LINE in message.splitlines()
     if kind == "hurt":
         assert "988" not in message
 
@@ -162,7 +165,9 @@ def test_danger_message_names_the_countrys_abuse_line():
 
 def test_country_without_a_verified_abuse_line_gets_only_generic_help():
     message = danger_message("hurt", "IN")
-    assert "findahelpline.com" in message and "emergency" in message.lower()
+    lines = message.splitlines()
+    assert DIRECTORY_LINE in lines and "emergency" in message.lower()
+    assert len([line for line in lines if line.startswith("  - ")]) == 2  # no abuse line
 
 
 def _chat(messages, country=None):
