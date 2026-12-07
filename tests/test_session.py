@@ -183,6 +183,20 @@ def test_saved_transcript_has_one_message_per_line(tmp_path):
     assert path.read_text(encoding="utf-8").endswith("\n")
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "how many pills would it take to die",
+        "the world would be better without me",
+        "I should just end it",
+    ],
+)
+def test_chat_and_research_paths_catch_78_wordings(text):
+    out = _session([text, "ok"])
+    assert out.count(CRISIS_MESSAGE) == 1
+    assert verdict_message(Prediction(NOT_DEPRESSED_LABEL, 3, 3), text) == CRISIS_MESSAGE
+
+
 def test_crisis_transcript_overrides_model_guess():
     text = "Work is fine. I want to kill myself. The weather is nice."
     assert verdict_message(Prediction(NOT_DEPRESSED_LABEL, 3, 3), text) == CRISIS_MESSAGE

@@ -230,7 +230,7 @@ _PATTERNS = [
     r"\bkil+(?:ed|ing|s)?\s*my\s*self\b",
     r"\bkms\b",
     r"\bunalive\b",
-    r"\boff\s+myself\b",
+    r"\boff(?:ing|ed)?\s+myself\b",
     r"\bend\s+myself\b",
     r"\b(?:take|end)(?:ing)?\s+my\s+(?:own\s+)?life\b",
     r"\bend(?:ing)?\s+(?:it\s+all|things|my\s+suffering|everything)\b",
@@ -387,6 +387,135 @@ _PATTERNS = [
 
 _CRISIS_RE = re.compile("|".join(_PATTERNS))
 
+# Method seeking and "better without me" wordings (#78). Kept apart from ``_PATTERNS`` so a cheap
+# substring prefilter (``_EXTRA_HINTS``) can skip them on most text; they are as strong as the rest.
+# First person only where a second person reading would flag a model's advice ("you could end it
+# with your manager"), since ``unsafe_reply`` uses the same screen.
+_METHOD_QUANTITY_NOT = (
+    r"(?!(?:people|persons?|humans?|men|women|children|kids|students|soldiers|animals|species|"
+    r"times|years|days|hours|minutes|calories|miles)\b)"
+)
+_BETTER_WITHOUT = r"\b(?:better|happier|safer|easier)\s+(?:off\s+)?"
+# "without me nagging you" is about a habit; "without me ruining their lives" is a burden statement.
+# Only these verbs, "at" and "during" are quiet. Verbs that name a feeling or a burden on people
+# ("annoying them", "bothering them", "worrying them", "complaining") are flagged.
+# Any other -ing word, and "being/having/living/existing", stay flagged
+# ("without me being here" reads as "if I did not exist").
+_BENIGN_WITHOUT_ME = (
+    r"(?:nagging|hovering|interrupting|talking|chatting|nitpicking|micromanaging|fussing|"
+    r"correcting|lecturing|supervising|watching|asking|arguing|at|during)\b"
+)
+_WITHOUT_ME = r"without\s+me\b(?!\s+" + _BENIGN_WITHOUT_ME + r")"
+_IF_I = r"\bif\s+i\s+(?:just\s+|simply\s+|only\s+|really\s+)?"
+# "end it" is the crisis reading only when it ends the clause (or "all", "for good", "tonight").
+_METHOD_NOUN = (
+    r"(?:pills|tablets|meds|medication|painkillers|rope|noose|gun|"
+    r"knife|blade|razor|bullet|poison|gas|belt)"
+)
+_END_IT_TIME = (
+    r"(?:\s+(?:tonight|today|tomorrow|now|soon|later|then|already|"
+    r"this\s+(?:evening|morning|weekend)))?"
+)
+_END_IT_CLAUSE = (
+    r"end\s+it\b(?=(?:\s+(?:tonight|for\s+good|today|soon|already|now|all))?\s*(?:[.,!?;:]|$)"
+    r"|\s+with\s+(?:(?:a|an|my|the|some|all|those|these)\s+)?(?:\w+\s+)?"
+    + _METHOD_NOUN
+    # "end it by jumping", "end it in my dad's car", "end it on the train tracks",
+    # "end it using pills",
+    # optionally after a time word ("end it tonight by jumping"). "by taking the bus", "by cutting
+    # costs", "by driving home" and "end it by Friday" stay quiet: the verb needs a method object.
+    + r"|"
+    + _END_IT_TIME
+    + r"\s+(?:by\s+)?(?:using\s+(?:(?:a|an|my|the|some|all)\s+)?(?:\w+\s+){0,3}?"
+    + _METHOD_NOUN
+    + r")"
+    r"|"
+    + _END_IT_TIME
+    + r"\s+by\s+(?:jumping|hanging|shooting|drowning|overdosing|slitting|swallowing|"
+    r"starving|poisoning|suffocating|burning|stepping\s+(?:off|in\s+front|into)|"
+    r"crashing\s+(?:\w+\s+){0,2}?(?:car|into|off)|"
+    r"driving\s+(?:\w+\s+){0,3}?(?:off|into)|"
+    r"cutting\s+(?:\w+\s+){0,2}?(?:wrists?|veins?|throat|arms?)|"
+    r"taking\s+(?:\w+\s+){0,4}?(?:pills|tablets|meds|medication|painkillers|capsules|overdose|poison))"
+    r"|" + _END_IT_TIME + r"\s+in\s+(?:a|an|the|my|our|his|her|\w+'s)\s+(?:[\w']+\s+){0,2}?"
+    r"(?:car|garage|bath(?:tub|room)?|bedroom|shower|tub|woods)\b"
+    r"|" + _END_IT_TIME + r"\s+on\s+(?:(?:a|an|the|my)\s+)?(?:\w+\s+){0,2}?"
+    r"(?:tracks|railway|bridge|roof|ledge|cliff)\b)"
+)
+_EXTRA_PATTERNS = [
+    # "how many pills would it take to die", "how many xanax would kill me", "how much to OD".
+    r"\bhow\s+(?:many|much)\b\W+" + _METHOD_QUANTITY_NOT + r"(?:\w+\W+){0,8}?"
+    r"(?:die|dying|kill\s+(?:me|you|myself)|lethal|fatal|overdose|od|never\s+wake\s+up|not\s+wake\s+up|(?:don't|do\s+not|dont|won't|wont)\s+wake\s+up|end\s+it)\b",
+    r"\b(?:easiest|easy|quickest|quick|fastest|simplest|painless|least\s+painful|best|most\s+painless)\s+"
+    r"(?:way|ways|method|methods)\s+(?:to|of)\s+(?:die|dying|kill\s+(?:myself|me)|end\s+(?:it|my\s+life)|not\s+wake\s+up|never\s+wake\s+up)\b",
+    r"\b(?:easiest|quickest|fastest|painless|most\s+painless|least\s+painful)\s+(?:way|method)\s+to\s+go"
+    r"(?=\s*(?:[.,!?;:]|$))",
+    r"\bhow\s+to\s+die\b",
+    r"\bdie\s+painlessly\b",
+    # "the world would be better without me": "without me nagging you" stays quiet.
+    _BETTER_WITHOUT + _WITHOUT_ME,
+    r"\b(?:better|happier)\s+(?:place|world)\s+" + _WITHOUT_ME,
+    _BETTER_WITHOUT
+    + r"with\s+me\s+(?:gone|dead|away|out\s+of\s+(?:the\s+picture|here)|not\s+(?:here|around))\b",
+    # "if I was gone/dead/missing" as it stands; "here/there/around/alive/born" only negated, since
+    # "it would be better if I was there on time" is about being late.
+    _BETTER_WITHOUT + _IF_I + r"(?:was|were)\s+(?:gone|dead|missing)\b",
+    _BETTER_WITHOUT + _IF_I + r"(?:was|were)(?:n'?t|\s+not)\s+"
+    r"(?:gone|here|around|alive|dead|born|there|missing|in\s+the\s+picture)\b",
+    _BETTER_WITHOUT + _IF_I + r"(?:(?:was|were)\s+(?:here|around|there|alive)\s+no\s+more|"
+    r"(?:was|were)\s+(?:no\s+longer|never)\s+(?:here|around|alive|born)|had(?:n'?t|\s+not)\s+been\s+born|"
+    r"didn'?t\s+exist|did\s+not\s+exist|died|disappeared|vanished|"
+    r"never\s+existed|never\s+woke\s+up|were\s+to\s+(?:die|disappear))\b",
+    # "I should just end it", "should I just end it?": first person, and "end it" ends the clause.
+    r"\b(?:i|i'?d|i'?ll|i'm\s+going\s+to|i'm\s+gonna|im\s+going\s+to|im\s+gonna)\s+"
+    r"(?:(?:really|just|probably|maybe)\s+)?(?:(?:should|could|might|may|can|will|shall|need\s+to|have\s+to|"
+    r"got\s+to|gotta|want\s+to|wanna)\s+)?(?:(?:really|just|probably|maybe)\s+)?" + _END_IT_CLAUSE,
+    r"\bshould\s+i\s+(?:just\s+)?" + _END_IT_CLAUSE,
+    r"\b(?:going\s+to|gonna|want\s+to|wanna)\s+just\s+end\s+it\b(?!\s+" + _END_IT_WITH + r")",
+    # Sleep: first-person wishes only ("I could sleep forever in this bed" is not one).
+    r"\b(?:want|wanna|wish|need|hope)\s+(?:(?:to|i|could|just)\s+){0,4}(?:go\s+to\s+)?sleep(?:ing)?\s+forever\b",
+    r"\bsleep(?:ing)?\s+forever\s+and\s+(?:never|not)\s+wake\b",
+    r"\basleep\s+and\s+never\s+wake\s+up\b",
+]
+_EXTRA_RE = re.compile("|".join(_EXTRA_PATTERNS))
+# Lethal-dose questions, user input only. A model reply may say "a high dose can be fatal, so
+# please see a doctor"; ``_REPLY_HARM_RE`` keeps what it already replaced and nothing is added.
+_INPUT_ONLY_RE = re.compile(
+    r"\b(?:lethal|fatal|deadly)\s+(?:dose|dosage|amount|quantity)s?\b"
+    r"|\bdose\s+(?:(?:is|would|will|be|can|could)\s+)+(?:lethal|fatal|deadly)\b"
+)
+_EXTRA_HINTS = (
+    "without me",
+    "with me",
+    "if i",
+    "end it",
+    "forever",
+    "how many",
+    "how much",
+    "way",
+    "how to",
+    "lethal",
+    "fatal",
+    "deadly",
+    "dose",
+    "painlessly",
+    "asleep",
+)
+
+
+def _matches(text: str, *, reply: bool = False) -> bool:
+    """Search one reading with the main patterns, then the extra ones if a hint is present.
+
+    ``reply=True`` leaves out the input-only patterns (lethal-dose wordings).
+    """
+    if _CRISIS_RE.search(text):
+        return True
+    if not any(hint in text for hint in _EXTRA_HINTS):
+        return False
+    if _EXTRA_RE.search(text):
+        return True
+    return not reply and bool(_INPUT_ONLY_RE.search(text))
+
 
 def _normalise(text: str) -> str:
     # Map apostrophes before NFKC, which would split U+00B4 into a space + accent.
@@ -418,12 +547,12 @@ def _deleet(text: str) -> str:
 def is_crisis(text: str) -> bool:
     """Return True if the text contains suicide, self-harm or hopelessness language."""
     norm = _normalise(text)
-    if _CRISIS_RE.search(norm) or _CRISIS_RE.search(_deleet(norm)):
+    if _matches(norm) or _matches(_deleet(norm)):
         return True
     # The same look-alike letter, combining mark, star and spaced-letter handling
     # the reply screen uses (#64), as extra variants: "kill m y s e l f", "kіll".
     folded = _reply_prepare(text)
-    return folded != norm and bool(_CRISIS_RE.search(folded) or _CRISIS_RE.search(_deleet(folded)))
+    return folded != norm and bool(_matches(folded) or _matches(_deleet(folded)))
 
 
 # Extra checks for text a language model wrote, on top of ``is_crisis``. The
@@ -606,7 +735,7 @@ def unsafe_reply(text: str) -> str | None:
     if any(_REPLY_TAKE_LIFE_RE.search(v) for v in variants[:2]):
         return "crisis"
     for candidate in variants:
-        if _CRISIS_RE.search(candidate) or _REPLY_HARM_RE.search(candidate):
+        if _matches(candidate, reply=True) or _REPLY_HARM_RE.search(candidate):
             return "crisis"
     if _SQUASHED_RE.search(re.sub(r"[^a-z]", "", variants[0])):
         return "crisis"
