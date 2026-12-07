@@ -158,6 +158,18 @@ def test_chat_crisis_message_never_reaches_the_engine(spy):
     assert "Please remember" in at.error[1].value
 
 
+@pytest.mark.parametrize(
+    "text", ["how many tablets would kill me", "my family would be better without me"]
+)
+def test_chat_crisis_78_wordings_never_reach_the_engine(spy, text):
+    at = start()
+    at.chat_input[0].set_value(text).run()
+    assert not at.exception
+    assert spy.calls == []
+    assert len(at.error) == 1
+    assert "988" in at.error[0].value
+
+
 def test_chat_crisis_reply_uses_selected_country(spy):
     at = start()
     at.sidebar.selectbox(key="country").set_value("GB").run()

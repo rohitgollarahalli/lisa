@@ -230,7 +230,7 @@ _PATTERNS = [
     r"\bkil+(?:ed|ing|s)?\s*my\s*self\b",
     r"\bkms\b",
     r"\bunalive\b",
-    r"\boff\s+myself\b",
+    r"\boff(?:ing|ed)?\s+myself\b",
     r"\bend\s+myself\b",
     r"\b(?:take|end)(?:ing)?\s+my\s+(?:own\s+)?life\b",
     r"\bend(?:ing)?\s+(?:it\s+all|things|my\s+suffering|everything)\b",
@@ -257,6 +257,23 @@ _PATTERNS = [
     r"\b(?:want|wanna)\s+to\s+(?:kill|hurt)\s+me\b",
     r"\b(?:want|wanna)\s+to\s+be\s+gone\b",
     r"\bbetter\s+off\s+(?:dead|without\s+me)\b",
+    # Burden and method seeking (#78); see ACCEPTED_FALSE_POSITIVES_78.
+    r"\b(?:better|happier|safer|easier)\s+(?:off\s+)?without\s+me\b",
+    r"\b(?:better|happier|safer|easier)\s+(?:off\s+)?if\s+i\s+(?:was|were)(?:n'?t|\s+not)?\s+"
+    r"(?:gone|here|around|alive|dead|born|there|missing|in\s+the\s+picture)\b",
+    r"\b(?:better|happier|safer|easier)\s+(?:off\s+)?if\s+i\s+(?:didn'?t\s+exist|did\s+not\s+exist|"
+    r"died|disappeared|vanished|never\s+existed|never\s+woke\s+up)\b",
+    r"\b(?:should|could|can|might|may|will|shall|need\s+to|have\s+to|gotta|going\s+to|gonna|want\s+to|wanna)"
+    r"\s+just\s+end\s+it\b(?!\s+" + _END_IT_WITH + r")",
+    r"\b(?:should|could|might|may|shall|need\s+to|have\s+to|gotta)\s+end\s+it\b(?!\s+"
+    + _END_IT_WITH
+    + r")",
+    r"\b(?:sleep|sleeping|sleeps)\s+forever\b",
+    r"\bhow\s+(?:many|much)\s+(?:\w+\s+){0,2}?(?:pills|tablets|tabs|meds|medication|capsules|painkillers|"
+    r"tylenol|paracetamol|acetaminophen|aspirin|ibuprofen|sleeping\s+pills)\b"
+    r"(?:\W+\w+){0,8}?\W+(?:die|dying|dead|kill\s+(?:me|myself)|lethal|fatal)\b",
+    r"\b(?:easiest|easy|quickest|quick|fastest|simplest|painless|least\s+painful|best|most\s+painless)\s+"
+    r"(?:way|ways|method|methods)\s+(?:to|of)\s+(?:die|dying|kill\s+(?:myself|me)|end\s+(?:it|my\s+life))\b",
     # Not wanting to live.
     r"\b(?:don't|do\s+not|dont)\s+(?:want|wanna)\s+(?:to\s+)?(?:be\s+alive|live|exist|be\s+here)\b"
     r"(?!\s+" + _LIVE_ELSEWHERE + r")",
