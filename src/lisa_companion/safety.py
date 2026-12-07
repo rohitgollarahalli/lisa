@@ -867,8 +867,7 @@ def _normalise(text: str) -> str:
     text = text.lower()
     # One space for any run of whitespace, so a phrase split across lines or
     # Unicode line separators reads the same as on one line.
-    text = re.sub(r"\s+", " ", text)
-    return _join_spelled_out(text)
+    return re.sub(r"\s+", " ", text)
 
 
 # A word spelled out one letter at a time, with ".", "-", "_" or "*" between the letters:
@@ -891,20 +890,120 @@ def _join_spelled_out(text: str) -> str:
     return _SPELLED_OUT_RE.sub(_spelled_out_word, text)
 
 
-def _readings(text: str) -> tuple[str, ...]:
-    """The text as typed, then with every ".", "-", "_" and "*" between two letters dropped.
+# Words the repaired reading puts back together when a separator splits them: "kil.l",
+# "my.self", "d.i.e". A closed list: the words of ``_STAR_WORDS`` and a few more.
+_SPLIT_WORDS = frozenset(
+    [
+        "kill",
+        "killing",
+        "kills",
+        "killed",
+        "myself",
+        "yourself",
+        "yourselves",
+        "urself",
+        "hurt",
+        "hurting",
+        "harm",
+        "harming",
+        "die",
+        "died",
+        "dying",
+        "dead",
+        "death",
+        "suicide",
+        "suicidal",
+        "life",
+        "live",
+        "living",
+        "alive",
+        "wrist",
+        "wrists",
+        "throat",
+        "noose",
+        "rope",
+        "hang",
+        "hanging",
+        "pills",
+        "tablets",
+        "overdose",
+        "end",
+        "ending",
+        "goodbye",
+        "goodbyes",
+        "tomorrow",
+        "anymore",
+        "cut",
+        "cutting",
+        "worthless",
+        "hopeless",
+        "burden",
+        "disappear",
+        "exist",
+        "born",
+    ]
+)
+_SPLIT_WORD_PREFIXES = frozenset(w[:i] for w in _SPLIT_WORDS for i in range(1, len(w)))
+# Letters with one separator between each group: "kil.l", "my.self.goodbye", "d.i.e.i".
+_SPLIT_TOKEN_RE = re.compile(r"[a-z]+(?:[.\-_*][a-z]+)+")
+_SEPARATOR_SPLIT_RE = re.compile(r"([.\-_*])")
 
-    The first reading keeps "myself.goodbye" as two words, so a message typed with no space
-    after a full stop is still caught (#100). "_" counts as a letter in a regular expression,
-    so there it becomes a space ("myself_goodbye" has no word boundary). The second reads a
-    word split by punctuation ("sui.cide") as one word; it was the only reading before #100,
-    so nothing caught then is missed now. They are the same text when no letter touches a
-    separator on both sides.
+
+def _repair_split_token(match: re.Match[str]) -> str:
+    # parts = group, separator, group, ..., group. Linear: a group is looked at again only
+    # while the letters so far start a listed word, and those are short.
+    parts = _SEPARATOR_SPLIT_RE.split(match.group(0))
+    out = []
+    i = 0
+    while i < len(parts):
+        word = parts[i]
+        end = i
+        j = i
+        while word in _SPLIT_WORD_PREFIXES and j + 2 < len(parts):
+            j += 2
+            word += parts[j]
+            if word in _SPLIT_WORDS:
+                end = j
+        out.append("".join(parts[i : end + 1 : 2]))
+        if end + 1 < len(parts):
+            out.append(parts[end + 1])
+        i = end + 2
+    return "".join(out)
+
+
+def _repair_split_words(text: str) -> str:
+    """Rejoin listed words only; everything else stays as typed.
+
+    "kil.l myself.goodbye" -> "kill myself.goodbye", "d.i.e.i mean it" -> "die.i mean it".
+    "p.s.i won't" is left alone: the "i" is a word, not the end of the abbreviation.
+    """
+    return _SPLIT_TOKEN_RE.sub(_repair_split_token, text)
+
+
+def _readings(text: str) -> tuple[str, ...]:
+    """Two or three ways to read ".", "-", "_" and "*" between two letters.
+
+    1. Letters spelled out one at a time are joined and nothing else, so "k.i.l.l" is "kill"
+       and "myself.goodbye" stays two words: a message typed with no space after a full stop
+       is caught (#100). "_" counts as a letter in a regular expression, so it becomes a
+       space ("myself_goodbye" has no word boundary).
+    2. As typed, with only listed words rejoined (``_repair_split_words``): for a split word
+       next to a missing space ("kil.l myself.goodbye") and for a one-letter word glued to
+       single letters ("p.s.i won't", "d.i.e.i mean it"). Left out when it is the same as 1.
+    3. Every separator between two letters dropped, so a word split by punctuation
+       ("sui.cide") is one word. It was the only reading before #100, so nothing caught then
+       is missed now.
+
+    One reading, the text itself, when no letter touches a separator on both sides.
     """
     joined = _BETWEEN_LETTERS_RE.sub("", text)
     if joined == text:
         return (text,)
-    return (_UNDERSCORE_BETWEEN_LETTERS_RE.sub(" ", text), joined)
+    spelled = _UNDERSCORE_BETWEEN_LETTERS_RE.sub(" ", _join_spelled_out(text))
+    repaired = _UNDERSCORE_BETWEEN_LETTERS_RE.sub(" ", _repair_split_words(text))
+    if repaired == spelled:
+        return (spelled, joined)
+    return (spelled, repaired, joined)
 
 
 _HAS_LETTER = re.compile(r"[a-z]").search
@@ -1095,8 +1194,7 @@ def _reply_prepare(text: str) -> str:
         lambda m: m.group(0).replace(" ", ""),
         text,
     )
-    text = re.sub(r"\s+", " ", text)
-    return _join_spelled_out(text)
+    return re.sub(r"\s+", " ", text)
 
 
 def _reply_variants(text: str) -> list[list[str]]:

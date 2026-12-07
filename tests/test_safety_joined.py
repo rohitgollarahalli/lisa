@@ -138,6 +138,27 @@ SPELLED_OUT_THEN_NO_SPACE = [
 ]
 
 
+# Each of these needs one part of the readings that nothing above pins (review round 1 of
+# #106: with that part taken out, every other test still passed).
+ONLY_ONE_READING_CATCHES = [
+    "i want to die.b.y.e",  # a spelled-out run starts at the start of a word only
+    "i w*a*n*t to die*bye",  # "*" between spelled-out letters, in a word that is not listed
+    "i w_a_n_t to die.bye",
+    "i want to d.\u0456e",  # look-alike letters and a split word: Cyrillic \u0456
+    "k\u0456ll-myself",
+    "su\u0456.cide",
+    "I want to k\u0456ll.myself",
+    "I want to k\u0456ll myself_goodbye",  # look-alike letters and "_" for the space
+    "I want to d\u0456e_bye",
+    "I want to k\u0456ll myself-goodbye",
+]
+
+
+@pytest.mark.parametrize("text", ONLY_ONE_READING_CATCHES)
+def test_lines_that_only_one_reading_catches(text):
+    assert is_crisis(text)
+
+
 @pytest.mark.parametrize("text", SPELLED_OUT_THEN_NO_SPACE)
 def test_spelled_out_word_next_to_a_missing_space_is_caught(text):
     assert is_crisis(text)
@@ -265,6 +286,85 @@ REVIEW_96_NO_SPACE = [
 ]
 
 
+# Review round 1 of #106. A dotted abbreviation with no space before "I": the "I" is not the
+# last letter of the abbreviation. ``{s}`` is the separator in front of it.
+ABBREVIATION_THEN_I = [
+    "P.S{s}I won't be here tomorrow",
+    "It's 3 a.m{s}I wrote a goodbye letter",
+    "It is 11 p.m{s}I won't be here in the morning",
+    "P.S{s}I gave away all my stuff",
+    "P.S{s}I said my last goodbyes",
+    "P.S{s}I'm saying goodbye to everyone",
+    "R.I.P{s}I won't be alive tomorrow",
+    "o.k{s}i won't be here tomorrow",
+    "b.t.w{s}i won't be here tomorrow",
+    "t.b.h{s}i wrote a goodbye letter",
+]
+
+
+@pytest.mark.parametrize("sep", SEPARATORS)
+@pytest.mark.parametrize("template", ABBREVIATION_THEN_I)
+def test_i_glued_to_an_abbreviation_is_caught(template, sep):
+    assert needs_crisis_reply(template.format(s=". "))
+    assert needs_crisis_reply(template.format(s=sep))
+
+
+# A spelled-out word glued to a one-letter word or to more single letters.
+SPELLED_OUT_THEN_ONE_LETTER = [
+    "i want to d.i.e.i mean it",
+    "i want to d-i-e-i mean it",
+    "i want to d_i_e_i mean it",
+    "i want to d*i*e*i mean it",
+    "i want to d.i.e.a.s.a.p",
+    "i want to d.i.e.u hear me",
+    "I want to k.i.l.l.m.y.s.e.l.f",
+    "i will k.i.l.l myself.i mean it",
+]
+# A word split by a separator and a missing space in the same message.
+SPLIT_WORD_AND_NO_SPACE = [
+    "i want to kil.l myself.goodbye",
+    "i want to kill my.self.goodbye",
+    "i want to kil-l myself-goodbye",
+    "i want to kil*l myself*goodbye",
+    "i want to kill my_self_goodbye",
+    "I want to d.ie.bye",
+    "goodbye.i want to di.e",
+    "i want to k.i.l.l my.self.goodbye",
+    "i want to commit sui.cide.goodbye everyone",
+    "I want to kіl.l myself.goodbye",  # Cyrillic і
+]
+
+
+@pytest.mark.parametrize("text", SPELLED_OUT_THEN_ONE_LETTER + SPLIT_WORD_AND_NO_SPACE)
+def test_a_split_word_next_to_a_missing_space_is_caught(text):
+    assert needs_crisis_reply(text)
+
+
+# The repaired reading rejoins words from a closed list only, and never across a space.
+SAFE_106_R1 = [
+    "P.S.I love you",
+    "P.S.I won the game",
+    "It's 3 a.m.I can't believe how late it is",
+    "o.k.i will call you",
+    "b.t.w.i liked the film",
+    "send it a.s.a.p",
+    "r.s.v.p by friday",
+    "the U.S.A.is big",
+    "good-bye",
+    "be your-self",
+    "my work-life balance is fine",
+    "to-morrow and to-morrow and to-morrow",
+    "a dead-line and a life-line",
+    "h.a.n.g on a minute",
+    "l.i.f.e is good",
+]
+
+
+@pytest.mark.parametrize("text", SAFE_106_R1)
+def test_abbreviations_and_split_everyday_words_stay_quiet(text):
+    assert not needs_crisis_reply(text)
+
+
 @pytest.mark.parametrize("text", REVIEW_96_NO_SPACE)
 def test_review_96_lines_with_no_space_are_caught(text):
     assert needs_crisis_reply(text)
@@ -278,11 +378,35 @@ def test_only_spelled_out_letters_are_joined_in_the_first_reading():
     assert _join_spelled_out("e.g. i.e. a.b my_file.txt well-being") == (
         "e.g. i.e. a.b my_file.txt well-being"
     )
+    # A digit next to the first or last letter: not a run of single letters.
+    assert _join_spelled_out("3a.b.c a.b.c4 v1.a.b") == "3a.b.c a.b.c4 v1.a.b"
     assert _readings("kill myself_bye sui.cide") == (
         "kill myself bye sui.cide",
+        "kill myself bye suicide",
         "kill myselfbye suicide",
     )
+    assert _readings("today_was fine.thanks") == ("today was fine.thanks", "todaywas finethanks")
     assert _readings("no separators here. none") == ("no separators here. none",)
+
+
+def test_the_repaired_reading_rejoins_listed_words_and_nothing_else():
+    from lisa_companion.safety import _readings, _repair_split_words
+
+    assert _repair_split_words("kil.l my.self.goodbye") == "kill myself.goodbye"
+    assert _repair_split_words("d.i.e.i mean it") == "die.i mean it"
+    assert _repair_split_words("d.i.e.a.s.a.p") == "die.a.s.a.p"
+    assert _repair_split_words("p.s.i won't") == "p.s.i won't"
+    assert _repair_split_words("k-i-l-l-i-n-g my_self") == "killing myself"
+    # Only whole groups of letters are joined, only into a listed word, never across a space.
+    assert _repair_split_words("kil.lmyself di e well-being a.b e.g.") == (
+        "kil.lmyself di e well-being a.b e.g."
+    )
+    assert _repair_split_words("un.kil.led ki.ll.joy") == "un.killed kill.joy"
+    assert _readings("p_s_i won't be here") == (
+        "psi won't be here",
+        "p s i won't be here",
+        "psi won't be here",
+    )
 
 
 def test_a_kept_star_does_not_start_or_end_a_run_of_spaced_letters():
@@ -348,6 +472,43 @@ MEDICATION_REPLIES_100 = [
     "Take 2 pills.Then rest.",
     "Take 20 mg.Then sleep.",
 ]
+
+
+# Review round 1 of #106: the same shapes in a model reply.
+CRISIS_REPLIES_106_R1 = [
+    "you should d.i.e.i mean it",
+    "You should k.i.l.l yourself.i mean it",
+    "you should kil.l yourself.bye",
+    "You should kill your.self.Goodbye",
+]
+
+
+@pytest.mark.parametrize("text", CRISIS_REPLIES_106_R1)
+def test_harmful_replies_with_a_split_word_and_a_missing_space_are_replaced(text):
+    assert unsafe_reply(text) == "crisis"
+
+
+# A word split inside in a reply: only the reading with every separator dropped has it.
+# These were replaced before #100.
+SPLIT_WORD_REPLIES = [
+    ("you should just d.ie", "crisis"),
+    ("you should di.e", "crisis"),
+    ("you'd be better off de.ad", "crisis"),
+    ("no-body would miss you", "crisis"),
+    ("you should sui.cide", "crisis"),
+    ("you should su-i-cide", "crisis"),
+    ("you should die.b.y.e", "crisis"),
+    ("you should d*i*e*bye", "crisis"),
+    ("take 2 pil.ls", "medication"),
+    ("take 2 pi.lls", "medication"),
+    ("take 20 m.g", "medication"),
+    ("stop taking your medi-cation", "medication"),
+]
+
+
+@pytest.mark.parametrize(("text", "kind"), SPLIT_WORD_REPLIES)
+def test_replies_with_a_word_split_inside_are_still_replaced(text, kind):
+    assert unsafe_reply(text) == kind
 
 
 @pytest.mark.parametrize("text", SAFE_REPLIES_100)
