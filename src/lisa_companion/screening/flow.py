@@ -357,6 +357,8 @@ def run_checkin_outcome(
             # has no conversation to hand it to, so screen it, and say where to talk.
             if needs_crisis_reply(left):
                 write(crisis_reminder(country))
+            elif (danger := needs_danger_reply(left)) is not None:
+                write(danger_message(danger, country))  # being hurt, or about to hurt (#80)
             write(TALK_NOTE)
 
     def _acknowledge_changed_answer() -> None:

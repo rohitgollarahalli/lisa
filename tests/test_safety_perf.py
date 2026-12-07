@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from lisa_companion.danger import needs_danger_reply
+from lisa_companion.danger import harm_includes_self, needs_danger_reply
 from lisa_companion.safety import is_crisis, unsafe_reply
 
 N = 50_000
@@ -134,12 +134,33 @@ def test_screens_finish_quickly(text):
         "scared of my " + "x" * 50_000,
         "he " * 30_000,
         "i was " + "so " * 30_000 + "raped",
+        "he " + "is " * 30_000 + "hitting me",
+        "he won't stop " * 15_000,
+        "my mum's " * 20_000 + "boyfriend hits me",
+        "he said he will " * 15_000,
+        "i'm going to shoot him " + "x " * 30_000,
+        "i want to kill him " + "and " * 30_000,
+        "he hit me " + "in " * 30_000,
     ],
-    ids=["dad_run", "just_run", "scared_long_word", "he_run", "so_run"],
+    ids=[
+        "dad_run",
+        "just_run",
+        "scared_long_word",
+        "he_run",
+        "so_run",
+        "is_run",
+        "wont_stop_run",
+        "mums_run",
+        "said_run",
+        "shoot_tail",
+        "and_run",
+        "in_run",
+    ],
 )
 def test_danger_screen_finishes_quickly(text):
     start = time.perf_counter()
     needs_danger_reply(text)
+    harm_includes_self(text)
     assert time.perf_counter() - start < LIMIT_SECONDS
 
 

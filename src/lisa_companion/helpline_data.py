@@ -36,6 +36,8 @@ class Country:
     # emergency line and findahelpline.com.
     abuse_lines: tuple[str, ...] = ()
     abuse_sources: tuple[str, ...] = ()
+    # Emergency line for danger replies when ``emergency`` talks about self-harm (GB).
+    danger_emergency: str = ""
 
 
 COUNTRIES: dict[str, Country] = {
@@ -93,6 +95,7 @@ COUNTRIES: dict[str, Country] = {
         ),
         abuse_lines=("National Domestic Abuse Helpline: call 0808 2000 247 (free, 24 hours)",),
         abuse_sources=("https://www.nationaldahelpline.org.uk/",),
+        danger_emergency="If you are in immediate danger, call 999.",
     ),
     # verified 2026-12-05
     "IE": Country(
@@ -159,7 +162,7 @@ COUNTRIES: dict[str, Country] = {
             "Hilfetelefon Gewalt gegen Frauen (violence against women): call 116 016 "
             "(free, round the clock)",
         ),
-        abuse_sources=("https://www.hilfetelefon.de/en.html",),
+        abuse_sources=("https://www.hilfetelefon.de/",),
     ),
     # verified 2026-12-06 on the pages in `sources`
     "FR": Country(

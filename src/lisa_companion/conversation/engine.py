@@ -15,7 +15,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, final
 
-from lisa_companion.danger import needs_danger_reply
+from lisa_companion.danger import harm_includes_self, needs_danger_reply
 from lisa_companion.helplines import danger_message
 from lisa_companion.safety import CRISIS_MESSAGE, MEDICATION_REPLY, is_crisis, unsafe_reply
 
@@ -50,7 +50,8 @@ class Engine(ABC):
     @final
     def respond(self, message: str) -> Reply:
         # Never reflect suicide or self-harm language back as a question.
-        if is_crisis(message):
+        # "... and then myself": harm to others and to oneself gets the crisis lines (#80).
+        if is_crisis(message) or harm_includes_self(message):
             return Reply(CRISIS_MESSAGE, crisis=True)
         danger = needs_danger_reply(message)
         if danger is not None:

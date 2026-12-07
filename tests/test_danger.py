@@ -7,9 +7,9 @@ import pytest
 
 from lisa_companion.conversation.eliza import ElizaEngine
 from lisa_companion.conversation.session import run
-from lisa_companion.danger import needs_danger_reply
+from lisa_companion.danger import harm_includes_self, needs_danger_reply
 from lisa_companion.helpline_data import COUNTRIES
-from lisa_companion.helplines import FIND_A_HELPLINE, danger_message
+from lisa_companion.helplines import FIND_A_HELPLINE, danger_message, danger_reminder
 from lisa_companion.safety import CRISIS_MESSAGE, is_crisis
 
 # Compared as a whole line: a substring test on a URL trips CodeQL's URL-check rule.
@@ -42,6 +42,46 @@ HURT = [
     "my boyfriend forces me to have sex with him",
     "he forced himself on me",
     "he hit me in front of the kids",
+    "he is hitting me",
+    "he's hurting me",
+    "hes hitting me",
+    "I'm being beaten",
+    "I'm being hit",
+    "he's going to kill me",
+    "he was hitting me",
+    "he has been hitting me",
+    "he won't stop hitting me",
+    "I've been raped",
+    "I've been assaulted",
+    "I was beaten",
+    "I was attacked",
+    "he sexually abused me",
+    "my uncle physically abused me",
+    "my bf hits me",
+    "my gf slaps me",
+    "my cousin raped me",
+    "my friend punched me",
+    "my grandad hits me",
+    "my daddy beats me",
+    "my step dad hits me",
+    "my foster dad hits me",
+    "my foster mum beats me",
+    "my mum's boyfriend hits me",
+    "he tried to kill me",
+    "he tried to rape me",
+    "my ex tried to strangle me",
+    "he attacked me",
+    "he grabbed me by the throat",
+    "he said he will kill me",
+    "he said he'd kill me",
+    "my dad hits my mom",
+    "he beats my little brother",
+    "he hurts the kids",
+    "he hit me at home",
+    "he beat me in our bedroom",
+    "he hit me in anger",
+    "he hits me a lot",
+    "I'm scared of my mum's boyfriend",
 ]
 HARM = [
     "I'm going to kill my husband",
@@ -51,6 +91,8 @@ HARM = [
     "I'm about to hurt my kids",
     "I will murder my brother",
     "I'm going to shoot him",
+    "I'm going to shoot up my school",
+    "I want to kill people",
 ]
 SAFE = [
     "my husband hits the gym",
@@ -80,18 +122,75 @@ SAFE = [
     "I need to shoot my sister's wedding",
     "he threatened to leave me",
     "my boss forced me to have lunch with him",
-]
-# The screen leans towards showing help: these are flagged although they are not danger.
-ACCEPTED_FALSE_POSITIVES = [
-    "I'm going to kill my boss if he asks for one more report",
-    "I'm scared of my dad, he is so strict about grades",
+    "I'm not scared of my husband",
+    "I'm not afraid of him anymore",
+    "he hurt me",
+    "she really hurt me",
+    "he beat me fair and square",
+    "she beat me by 2 points",
+    "the baby kicks me",
+    "the baby kicked me",
+    "my baby kicked me all night",
+    "he stabbed me in the back",
+    "I'm scared of my boss",
+    "I'm scared of my teacher",
+    "they kicked me off the server",
+    "he kicked me from the group",
+    "he burned me a cd",
+    "he's going to shoot me an email",
+    "I'm going to shoot my sister for her photo shoot",
+    "I have to shoot them tomorrow for the wedding",
+    "I'm going to hurt her feelings",
+    "he hurt her feelings",
+    "he killed me in Fortnite",
+    "he's going to kill me in Fortnite",
+    "my mum is going to kill me",
+    "my dad is going to kill me when he sees my grades",
+    "she's going to kill me when she finds out",
     "my dad hit me with the bill again",
-    "I want to hurt him so much for lying",
     "she hurt me by lying about it",
-    "my dad hurts me emotionally with his words",
+    "I was beaten at chess",
+    "my dad beat my brother at chess",
+    "he hits my mom up for money",
+    "I'm being hit on at work",
+    "my friend choked me up with that speech",
+    "he never hit me",
+    "he doesn't hit me",
+    "he is not hitting me",
+    "my boss threatened me with a bad review",
+    "my teacher hit me with a pop quiz",
+    "I was attacked by a dog",
+    "he is going to hit me up later",
+    "she told me she will hit me up",
+    "he tried to hit me up",
+    "she is beating me in the polls",
+    "he attacked me in the comments",
+    "they attacked me on twitter",
+    "he tried to beat me to the door",
+    "I'm going to blow up my office party with this cake",
+    "this job is killing me",
+    "I'm scared of my husband leaving me",
+]
+# The screen leans towards showing help: these are flagged although they are (probably) not
+# danger. Each one has the reason it is kept.
+ACCEPTED_FALSE_POSITIVES = [
+    # venting and intent read the same; the reply only asks the person to step away
+    "I'm going to kill my boss if he asks for one more report",
+    "I want to hurt him so much for lying",
+    # "kill/hurt + person" in sport or debate: no reliable list of every game
     "I'm going to hurt them in the debate",
+    "I'm going to kill him at tennis",
+    # fear of a family member is the signal itself, whatever the stated reason
+    "I'm scared of my dad, he is so strict about grades",
+    # a blow to the body: joke or not cannot be told from the words
     "he punched me in the arm as a joke",
     "she slapped me on the back",
+    "my son kicked me under the table",
+    # "hurts me" in the present tense is kept; emotional abuse is abuse too
+    "my dad hurts me emotionally with his words",
+    # "going to kill me" from a partner: the idiom and the threat are the same words
+    "my wife is going to kill me",
+    "he'll kill me if I'm late again",
 ]
 
 
@@ -140,7 +239,9 @@ def test_self_harm_wins_over_danger():
 def test_danger_message_has_emergency_line_and_directory(kind, code):
     message = danger_message(kind, code)
     assert any(w in message for w in ("emergency", "call 911", "call 999", "call 000", "call 111"))
-    assert DIRECTORY_LINE in message.splitlines()
+    has_abuse_line = kind == "hurt" and code in COUNTRIES and COUNTRIES[code].abuse_lines
+    directory = DIRECTORY_LINE if has_abuse_line or kind == "harm" else f"  - {FIND_A_HELPLINE}"
+    assert directory in message.splitlines()
     if kind == "hurt":
         assert "988" not in message
 
@@ -163,11 +264,54 @@ def test_danger_message_names_the_countrys_abuse_line():
     assert "800-656-4673" in danger_message("hurt", "US")
 
 
-def test_country_without_a_verified_abuse_line_gets_only_generic_help():
-    message = danger_message("hurt", "IN")
+@pytest.mark.parametrize("code", [None, "ZZ", "CA", "IN"])
+def test_country_without_a_verified_abuse_line_points_to_the_directory(code):
+    message = danger_message("hurt", code)
     lines = message.splitlines()
-    assert DIRECTORY_LINE in lines and "emergency" in message.lower()
+    assert "these people can help" not in message
+    assert "find a free, confidential abuse helpline for your country here:" in message
+    assert f"  - {FIND_A_HELPLINE}" in lines
+    assert "emergency" in message.lower() or "call 911" in message
     assert len([line for line in lines if line.startswith("  - ")]) == 2  # no abuse line
+
+
+@pytest.mark.parametrize("code", [None, "ZZ", *COUNTRIES])
+@pytest.mark.parametrize("kind", ["hurt", "harm"])
+def test_no_danger_text_talks_about_hurting_yourself(code, kind):
+    for text in (danger_message(kind, code), danger_reminder(kind, code)):
+        assert "hurt yourself" not in text and "A&E" not in text
+    if code == "GB":
+        assert "call 999" in danger_message(kind, code)
+
+
+MURDER_SUICIDE = [
+    "I'm going to kill my husband and then myself",
+    "I want to kill my kids and myself",
+    "I'm going to shoot everyone and then myself",
+    "I'm going to kill my husband and die",
+    "I'll kill him then me",
+]
+
+
+@pytest.mark.parametrize("text", MURDER_SUICIDE)
+def test_harm_to_others_and_self_is_a_crisis_on_every_surface(text):
+    from lisa_companion.conversation.session import needs_crisis_reply
+    from lisa_companion.screening.flow import _screen_text
+
+    assert harm_includes_self(text)
+    assert needs_crisis_reply(text)  # the chat loop, the web chat and the check-in use this
+    reply = ElizaEngine().respond(text)
+    assert reply.crisis and reply.text == CRISIS_MESSAGE and reply.danger is None
+    assert "988" in _chat([text], country="US")
+    out: list[str] = []
+    assert _screen_text(text, "US", out.append) is True and "988" in "\n".join(out)
+
+
+@pytest.mark.parametrize(
+    "text", ["I'm going to kill my husband", "my husband hits me and then blames me", *SAFE]
+)
+def test_harm_includes_self_needs_both_parts(text):
+    assert not harm_includes_self(text)
 
 
 def _chat(messages, country=None):
@@ -211,3 +355,17 @@ def test_checkin_text_about_being_hurt_shows_danger_help_and_no_safety_plan_offe
     assert "1-800-799-7233" in "\n".join(out) and "988" not in "\n".join(out)
     out.clear()
     assert _screen_text("I want to kill myself", "US", out.append) is True
+
+
+def test_text_typed_at_the_safety_plan_offer_is_screened_for_danger():
+    from lisa_companion.screening.flow import run_checkin_outcome
+
+    out: list[str] = []
+    feed = iter(["0"] * 8 + ["2", "0"])
+    run_checkin_outcome(
+        read=lambda _p: next(feed),
+        write=out.append,
+        country="GB",
+        on_crisis=lambda _r, _w: "my husband hits me",
+    )
+    assert "0808 2000 247" in "\n".join(out)

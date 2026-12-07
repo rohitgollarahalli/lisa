@@ -177,6 +177,14 @@ def test_chat_crisis_reply_uses_selected_country(spy):
     assert "Samaritans" in at.error[0].value
 
 
+def test_chat_harm_to_others_and_self_shows_the_crisis_lines(spy):
+    at = start()
+    at.chat_input[0].set_value("I'm going to kill my husband and then myself").run()
+    assert not at.exception
+    assert spy.calls == []
+    assert len(at.error) == 1 and "988" in at.error[0].value
+
+
 def test_chat_danger_message_uses_selected_country_and_skips_the_engine(spy):
     at = start()
     at.sidebar.selectbox(key="country").set_value("GB").run()

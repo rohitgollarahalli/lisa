@@ -140,13 +140,15 @@ Exactly what is stored, the threat model and how to delete everything:
   shows crisis resources and replaces the usual advice with "talk to someone today",
   whatever the total score.
 - **Being hurt, or about to hurt someone.** A second, smaller screen (`src/lisa_companion/danger.py`)
-  recognises a few plain statements such as "my husband hits me", "he raped me", "I'm scared
-  of my stepdad" or "I'm going to kill my husband". Lisa then shows a domestic-abuse or
-  sexual-violence line for your country, or for "about to hurt someone" the emergency number
-  and the directory, never the self-harm text; self-harm wording always wins if both match.
-  It only knows an explicit list of English wordings and does not cover everything. Canada and
-  India have no abuse line in Lisa yet, because no number could be checked on an official site;
-  there you get the emergency number and https://findahelpline.com.
+  recognises a few plain statements such as "my husband hits me", "he raped me", "he tried to
+  kill me", "my dad hits my mom", "I'm scared of my stepdad" or "I'm going to kill my husband".
+  Lisa then shows a domestic-abuse or sexual-violence line for your country, or for "about to
+  hurt someone" the emergency number and the directory, never the self-harm text. Self-harm
+  wording always wins if both match, and "I'm going to kill my husband and then myself" gets
+  the crisis lines. It only knows an explicit list of English wordings and does not cover
+  everything. Canada and India have no abuse line in Lisa yet, because no number could be
+  checked on an official site; there you get https://findahelpline.com and the emergency
+  number. `lisa research predict` runs the self-harm screen only, not this one.
 - **It errs towards false positives.** Showing help to someone who did not need it costs
   little; missing someone who did costs a lot. It also reads through spacing tricks and
   look-alike letters ("k i l l", "kіll"), but a determined misspelling can still get past it.

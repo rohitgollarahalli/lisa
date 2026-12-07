@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from lisa_companion.conversation.engine import Engine, Reply
-from lisa_companion.danger import needs_danger_reply
+from lisa_companion.danger import harm_includes_self, needs_danger_reply
 from lisa_companion.helplines import (
     crisis_message,
     crisis_reminder,
@@ -38,7 +38,8 @@ CHECKIN_HINT = "If you would like a short, validated questionnaire, run: lisa ch
 def needs_crisis_reply(message: str) -> bool:
     """Screen a message, also trying the likely readings of undecodable characters."""
     readings = {message, message.replace(_UNREADABLE, ""), message.replace(_UNREADABLE, "'")}
-    return any(is_crisis(reading) for reading in readings)
+    # "kill my husband and then myself" is harm to others and to oneself: crisis lines (#80).
+    return any(is_crisis(reading) for reading in readings) or harm_includes_self(message)
 
 
 def _run_hook(
