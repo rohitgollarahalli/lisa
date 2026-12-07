@@ -194,11 +194,12 @@ If you used moodcheck before, also check for an old `moodcheck` data directory n
 `lisa` one (see "Where the files are"). While a `lisa` folder exists, `history delete` does
 not touch it (see above).
 `history delete` overwrites the file once with random bytes, flushes it to disk, removes
-it, and removes the directory if it is empty. If `history.lisa` has a second hard link, it is overwritten through every name; that only
-matters if someone else can write to the folder, which is 0700. That does not guarantee the old bytes are
+it, and removes the directory if it is empty. That does not guarantee the old bytes are
 gone: every save writes a new file, so blocks of earlier versions can stay on disk until the
 file system reuses them, and SSDs, journaling and snapshot file systems, and backups can keep
-copies. `history delete` and a passphrase change cannot remove those. Full-disk encryption is
+copies. `history delete` and a passphrase change cannot remove those. If `history.lisa` has a
+second hard link, it is overwritten through every name; that only matters if someone else can
+write to the folder, which is 0700. Full-disk encryption is
 the dependable protection. To remove the program itself, run
 `pip uninstall lisa-companion`.
 
