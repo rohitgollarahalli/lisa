@@ -1138,3 +1138,87 @@ def test_real_clock_rises_with_and_without_boottime(monkeypatch):
     assert guard.now() >= first
     monkeypatch.delattr("time.CLOCK_BOOTTIME", raising=False)
     assert isinstance(guard.now(), float)
+
+
+def test_web_delete_mentions_a_reminder_that_is_still_set_up(
+    fast_kdf, isolated_data_dir, tmp_path, monkeypatch
+):
+    from lisa_companion import remind
+
+    home = tmp_path / "home"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.setattr(remind, "detect_platform", lambda: "linux")
+    remind.systemd_dir().mkdir(parents=True)
+    (remind.systemd_dir() / "lisa-checkin.timer").write_text("t")
+    history = vault.Vault.create(PASSPHRASE, isolated_data_dir, fast_kdf)
+    history.add(MEASURES["phq9"].score([0] * 9, 0))
+    at = start("History")
+    at.text_input[0].set_value(PASSPHRASE)
+    button(at, "Unlock").click().run()
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    assert any("lisa remind --off" in unescape(s.value) for s in at.success)
+
+
+def _reminder_home(tmp_path, monkeypatch):
+    from lisa_companion import remind
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "home" / ".config"))
+    monkeypatch.setattr(remind, "detect_platform", lambda: "linux")
+    remind.systemd_dir().mkdir(parents=True)
+    (remind.systemd_dir() / "lisa-checkin.timer").write_text("t")
+    return remind.systemd_dir()
+
+
+def test_web_delete_with_nothing_to_delete_mentions_the_reminder_too(
+    fast_kdf, isolated_data_dir, tmp_path, monkeypatch
+):
+    _reminder_home(tmp_path, monkeypatch)
+    history = vault.Vault.create(PASSPHRASE, isolated_data_dir, fast_kdf)
+    history.add(MEASURES["phq9"].score([0] * 9, 0))
+    at = start("History")
+    at.text_input[0].set_value(PASSPHRASE)
+    button(at, "Unlock").click().run()
+    monkeypatch.setattr(vault, "delete_vault", lambda *a, **k: False)  # gone just before
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    assert any("lisa remind --off" in unescape(i.value) for i in at.info)
+
+
+@pytest.mark.skipif(__import__("os").geteuid() == 0, reason="root ignores modes")
+def test_web_delete_survives_an_unreadable_reminder_folder(
+    fast_kdf, isolated_data_dir, tmp_path, monkeypatch
+):
+    folder = _reminder_home(tmp_path, monkeypatch)
+    history = vault.Vault.create(PASSPHRASE, isolated_data_dir, fast_kdf)
+    history.add(MEASURES["phq9"].score([0] * 9, 0))
+    at = start("History")
+    at.text_input[0].set_value(PASSPHRASE)
+    button(at, "Unlock").click().run()
+    folder.chmod(0)
+    try:
+        at.text_input(key="delete-confirm").set_value("DELETE")
+        button(at, "Delete my history").click().run()
+    finally:
+        folder.chmod(0o700)
+    assert not at.exception
+    assert any("Deleted." in unescape(s.value) for s in at.success)
+
+
+def test_web_partial_delete_counts_as_deleted_with_a_warning(
+    fast_kdf, isolated_data_dir, tmp_path, monkeypatch
+):
+    _reminder_home(tmp_path, monkeypatch)
+    history = vault.Vault.create(PASSPHRASE, isolated_data_dir, fast_kdf)
+    history.add(MEASURES["phq9"].score([0] * 9, 0))
+    at = start("History")
+    at.text_input[0].set_value(PASSPHRASE)
+    button(at, "Unlock").click().run()
+    (isolated_data_dir / ".history.lisa.dir.tmp").mkdir()
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    text = " ".join(unescape(w.value) for w in at.warning)
+    assert "history was deleted" in text and "full-disk encryption" in text
+    assert "lisa remind --off" in text
+    assert "vault" not in at.session_state
+    assert not (isolated_data_dir / "history.lisa").exists()

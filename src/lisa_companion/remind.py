@@ -97,6 +97,39 @@ def plist_path() -> Path:
     return Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
 
 
+# File names `remind --install` writes (the folders are systemd_dir() and plist_path().parent).
+REMINDER_FILE_NAMES = (f"{UNIT}.service", f"{UNIT}.timer", f"{LABEL}.plist")
+
+
+def installed_files(platform: str | None = None) -> list[Path]:
+    """Reminder files that exist now on this system. Only looks; never runs the scheduler.
+
+    Windows tasks live in the Task Scheduler, not in files, and cannot be seen from here.
+    """
+    platform = platform or detect_platform()
+    if platform == "linux":
+        names = [systemd_dir() / f"{UNIT}.timer", systemd_dir() / f"{UNIT}.service"]
+    elif platform == "macos":
+        names = [plist_path()]
+    else:
+        return []
+    try:
+        return [p for p in names if p.is_file() or p.is_symlink()]
+    except OSError:  # an unreadable folder: we cannot tell, so say nothing
+        return []
+
+
+def leftover_note(platform: str | None = None) -> str | None:
+    """A sentence for after deleting history: a reminder is still on and how to remove it."""
+    found = installed_files(platform)
+    if not found:
+        return None
+    return (
+        "A Lisa reminder is still set up (" + ", ".join(str(p) for p in found) + "). It only "
+        "shows a notification and holds none of your data. To remove it, run: lisa remind --off"
+    )
+
+
 def render_systemd(schedule: Schedule) -> tuple[str, str]:
     service = f"""[Unit]
 Description=Lisa check-in reminder (local, opt-in; remove with: lisa remind --off)

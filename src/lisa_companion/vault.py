@@ -40,11 +40,13 @@ import base64
 import binascii
 import contextlib
 import errno
+import fnmatch
 import hashlib
 import hmac
 import json
 import os
 import secrets
+import stat
 import sys
 import time
 import unicodedata
@@ -79,6 +81,11 @@ LEGACY_FILE_NAME = "history.mcv"
 LEGACY_DIRECTORY_NAME = "moodcheck"
 LEGACY_DATA_DIR_VARIABLE = "MOODCHECK_DATA_DIR"
 _legacy_variable_warned = False  # the deprecation warning shows once per process
+# Everything Lisa ever writes inside the data folder, in one place. ``delete_vault``, the
+# privacy page and the tests all read these, so a new file cannot be added without being
+# deleted, listed and tested. The per-file temp copies are written while saving.
+OWNED_FILE_NAMES = (FILE_NAME, LEGACY_FILE_NAME, LOCK_NAME)
+OWNED_TEMP_PATTERNS = tuple(f".{name}.*.tmp" for name in (FILE_NAME, LEGACY_FILE_NAME))
 _FORMATS = ("lisa-vault", "moodcheck-vault")  # the first is written; both are read
 MAX_FILE_BYTES = 64 * 1024 * 1024
 # Key-derivation labels are part of the file format, not branding. They keep their original
@@ -104,6 +111,10 @@ EXPORT_WARNING = (
 
 class VaultError(Exception):
     """Base class; the message is safe to show to the user."""
+
+
+class PartialDeleteError(VaultError):
+    """The history was deleted, but some other Lisa entry could not be and was left in place."""
 
 
 class VaultLocationError(VaultError):
@@ -310,6 +321,25 @@ def data_dir_refusal(path: Path) -> str:
         "`lisa history delete` would leave it behind. "
         "Choose a file somewhere else, such as your home or Documents folder."
     )
+
+
+def is_owned_name(name: str) -> bool:
+    """Whether a file name inside the data folder is one Lisa writes."""
+    return name in OWNED_FILE_NAMES or any(
+        fnmatch.fnmatchcase(name, p) for p in OWNED_TEMP_PATTERNS
+    )
+
+
+def owned_files(directory: Path | None = None) -> list[Path]:
+    """Lisa's files in the data folder that exist now: temp copies, then the history files,
+    then the lock. Links are listed, never followed; the folder itself is never listed.
+    """
+    directory = directory or default_data_dir()
+    if directory.is_symlink() or not directory.is_dir():
+        return []
+    found = [p for p in directory.iterdir() if is_owned_name(p.name)]
+    order = {name: i for i, name in enumerate(OWNED_FILE_NAMES)}
+    return sorted(found, key=lambda p: (order.get(p.name, -1), p.name))
 
 
 def history_file_name(directory: Path) -> str:
@@ -791,8 +821,9 @@ class Vault:
         """Remove the plan and keep the records. If the file then holds nothing at all, it is
         overwritten and removed like ``delete_vault`` does, so no empty file is left behind.
         """
+        target = self.path  # fixed now: the property changes once this file is gone
         try:
-            for path in (self.directory, self.path):
+            for path in (self.directory, target):
                 if path.is_symlink():
                     raise VaultLocationError(f"{path} is a symbolic link; refusing to use it")
             with _locked(self.directory):  # one lock for the check and the removal
@@ -802,11 +833,23 @@ class Vault:
                     _publish(self.directory, blob, replace=True)
                     self._records, self._plan = records, None
                     return
-                for stale in sorted(self.directory.glob(f".{self.path.name}.*.tmp")):
-                    _wipe_and_unlink(stale)
-                _wipe_and_unlink(self.path)
+                problems: list[str] = []
+                # Only the file in use; another history file beside it is left untouched.
+                present = [target] if target.exists() or target.is_symlink() else []
+                stale = [p for p in owned_files(self.directory) if p.name not in OWNED_FILE_NAMES]
+                _delete_owned(present, stale, problems)
+                if target.exists() or target.is_symlink():
+                    raise VaultError(_still_there(problems))
             self._records, self._plan = [], None
-            _remove_lock_and_directory(self.directory)
+            try:
+                _remove_lock_and_directory(self.directory)
+            except OSError as exc:
+                problems.append(f"cannot remove {LOCK_NAME}: {_why(exc)}")
+            if problems:
+                raise PartialDeleteError(
+                    "the safety plan and history were removed, but some other entries were "
+                    "left in place: " + "; ".join(problems)
+                )
         except OSError as exc:
             raise VaultError(f"cannot delete the safety plan: {_why(exc)}") from None
 
@@ -847,13 +890,33 @@ def _load_records(plain: bytes) -> tuple[list[dict[str, Any]], Plan | None]:
     return records, plan
 
 
-def _wipe_and_unlink(path: Path) -> None:
-    """Overwrite a file once with random bytes, fsync, unlink. A symlink is just unlinked."""
+def _wipe_and_unlink(path: Path, *, wipe_links: bool = True) -> None:
+    """Overwrite a file once with random bytes, fsync, unlink. A symlink is just unlinked.
+
+    A hard-linked file is overwritten too (``wipe_links``): for the history itself every name
+    is the user's own data. Pass False for temp copies, which are only unlinked, so a name
+    that points at someone else's file is not damaged.
+    """
     if path.is_symlink():
         path.unlink()
         return
-    size = path.stat().st_size
-    fd = os.open(path, os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0))
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode):
+        raise VaultError(f"{path.name} is not a regular file; refusing to delete it")
+    if info.st_nlink > 1 and not wipe_links:
+        path.unlink()
+        return
+    size = info.st_size
+    flags = os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    opened = os.fstat(fd)
+    # The name may have been swapped (a FIFO, or a link to someone else's file) since lstat.
+    if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (
+        info.st_dev,
+        info.st_ino,
+    ):
+        os.close(fd)
+        raise VaultError(f"{path.name} changed while deleting; refusing to overwrite it")
     with os.fdopen(fd, "wb") as fh:
         remaining = size
         while remaining > 0:
@@ -873,6 +936,21 @@ def _remove_lock_and_directory(directory: Path) -> None:
             directory.rmdir()
 
 
+def _delete_owned(present: list[Path], stale: list[Path], problems: list[str]) -> None:
+    """History files first (so a stray entry cannot keep them alive), then temp copies. An
+    entry that is not a regular file is reported in ``problems`` and skipped."""
+    for target, wipe_links in [*((p, True) for p in present), *((p, False) for p in stale)]:
+        try:
+            _wipe_and_unlink(target, wipe_links=wipe_links)
+        except VaultError as exc:
+            problems.append(str(exc))
+
+
+def _still_there(problems: list[str]) -> str:
+    message = "the history file is still there after deleting it"
+    return f"{message}: {'; '.join(problems)}" if problems else message
+
+
 def delete_vault(directory: Path | None = None) -> bool:
     """Overwrite the history file (and stale temp files) once with random bytes, unlink them.
 
@@ -889,24 +967,31 @@ def delete_vault(directory: Path | None = None) -> bool:
         for path in paths:
             if path.is_symlink():
                 raise VaultLocationError(f"{path} is a symbolic link; refusing to use it")
-        present = [path for path in paths if path.exists()]
-        stale = (
-            sorted(
-                t
-                for name in (FILE_NAME, LEGACY_FILE_NAME)
-                for t in directory.glob(f".{name}.*.tmp")
-            )
-            if directory.is_dir()
-            else []
-        )
+        owned = owned_files(directory)
+        present = [p for p in owned if p.name in (FILE_NAME, LEGACY_FILE_NAME)]
+        stale = [p for p in owned if p.name not in OWNED_FILE_NAMES]
         if not present and not stale:
             return False
-        with _locked(directory):
-            for target in [*stale, *present]:
-                _wipe_and_unlink(target)
-        _remove_lock_and_directory(directory)
-        if any(path.exists() for path in paths):
-            raise VaultError("the history file is still there after deleting it")
+        problems: list[str] = []
+        lock = directory / LOCK_NAME
+        if lock.is_symlink() or (lock.exists() and not lock.is_file()):
+            # An odd entry where the lock should be: the history must not survive it.
+            problems.append(f"{LOCK_NAME} is not a regular file; left in place")
+            _delete_owned(present, stale, problems)
+        else:
+            with _locked(directory):
+                _delete_owned(present, stale, problems)
+            try:
+                _remove_lock_and_directory(directory)
+            except OSError as exc:
+                problems.append(f"cannot remove {LOCK_NAME}: {_why(exc)}")
+        if any(path.exists() or path.is_symlink() for path in paths):
+            raise VaultError(_still_there(problems))
+        if problems:
+            raise PartialDeleteError(
+                "your history was deleted, but some other entries were left in place: "
+                + "; ".join(problems)
+            )
     except OSError as exc:
         raise VaultError(f"cannot delete the history file: {_why(exc)}") from None
     return True

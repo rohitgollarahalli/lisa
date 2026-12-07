@@ -11,6 +11,9 @@ connection it can make.
 | `lisa chat` | Nothing | `--save PATH`: what you typed, one message per line | The path you give. Plain text, not encrypted, created readable only by you (mode 0600). Never overwrites an existing file. Nothing is saved if you typed fewer than 31 words. |
 | `lisa checkin` | Nothing | `--save`: the result (measure, UTC time, your answers, total, band label, whether item 9 was above zero, the difficulty answer) | `history.lisa` in the data directory (below). Encrypted with a passphrase you choose. No chat text is ever put in it. |
 | `lisa history ...` | Nothing new | `export OUT` writes a new plaintext JSON file | Only the file you name; it is not encrypted. |
+| `lisa report --out FILE` | Nothing | Writes a Markdown or HTML file with your scores, bands, dates and whether item 9 was above zero | Only the file you name. **Not encrypted.** Lisa prints a warning, never overwrites an existing file unless you pass `--force`, and refuses a path inside its data folder. |
+| `lisa safety-plan` (create, edit) | Nothing | The plan you write (warning signs, coping steps, people, safe places, helplines) | Inside `history.lisa`, encrypted with the same passphrase as the history; there is no separate file. `lisa safety-plan delete` removes only the plan; `lisa history delete` removes it together with the history. |
+| `lisa remind --install` | Nothing (the default only prints what it would do) | Two systemd user files `lisa-checkin.service` and `lisa-checkin.timer` under `$XDG_CONFIG_HOME/systemd/user` or `~/.config/systemd/user` (Linux), or `com.lisa.checkin.plist` under `~/Library/LaunchAgents` (macOS). On Windows Lisa only prints `schtasks` commands and writes nothing. | Plain text. They hold the schedule and a fixed notification text, none of your data. `lisa remind --off` removes them and stops the job. |
 | `lisa research ...` | A trained model and a small JSON file describing it | Same, trained on `--data` if you pass your own CSV | The cache directory (below). Models hold learned word weights, not your documents, but a model trained on your own CSV can contain words and phrases from it: do not share it unless your data agreement allows it. |
 | `lisa chat --engine ollama` | Nothing on disk | — | Your messages and the last six exchanges are sent to the Ollama server, which must be on this computer (loopback address, checked before every request) unless you pass `--allow-remote-llm` (https only). Lisa keeps the conversation in memory only; what the Ollama server itself logs is up to its own settings. No cloud APIs. |
 | `lisa web` | Nothing. The chat and your answers stay in the memory of the running server for as long as the browser session lasts | Saving a check-in result (same file as `checkin --save`); "Delete my history" removes it | `history.lisa` in the data directory, encrypted with a passphrase you choose. The server listens on `127.0.0.1` only (there is no option to change that) and answers only requests addressed to `127.0.0.1`, `localhost` or `[::1]` on its port (see below); the unlocked history is forgotten after 10 idle minutes (the open page checks every 15 seconds, so an untouched tab locks too); deleting needs the passphrase; Streamlit's usage statistics are off (`browser.gatherUsageStats=false`) and nothing else is written. With `--engine ollama` the same rules as `chat --engine ollama` apply. |
@@ -105,7 +108,17 @@ unprivileged user namespaces).
   before. Nothing is moved or deleted for you; to switch, move the file to `lisa/history.lisa`.
 - Cache directory (research models): `$XDG_CACHE_HOME/lisa` or `~/.cache/lisa`
   (`%LOCALAPPDATA%\lisa` on Windows).
-- Transcripts: wherever you told `chat --save` to put them.
+- Files inside the data directory, and only these: `history.lisa` (the history and the safety
+  plan), `history.mcv` (the same, under the old name), `.lock` (empty, used while saving) and
+  short-lived `.history.lisa.*.tmp` / `.history.mcv.*.tmp` copies made while saving.
+  `lisa history delete` removes all of them, but only when a history file or a temp copy is
+  there; a folder holding nothing but `.lock` is left as it is (the command says there is no
+  saved history).
+- Reminder files: `lisa-checkin.service` and `lisa-checkin.timer` (Linux, systemd user
+  folder), `com.lisa.checkin.plist` (macOS, `~/Library/LaunchAgents`). Outside the data
+  directory.
+- Transcripts, history exports and reports: wherever you told `chat --save`, `history export`
+  or `report --out` to put them.
 
 ## How the history is protected
 
@@ -153,24 +166,40 @@ It does not protect against:
 ## Delete everything
 
 ```bash
-lisa history delete              # asks you to type DELETE; --yes skips the question
+lisa history delete              # history, safety plan, lock and temp files; asks you to type DELETE; --yes skips the question
+lisa remind --off                # the reminder, if you ran `lisa remind --install` (stops it, then removes its files)
 rm -r ~/.cache/lisa              # research models (path as above for your system)
 rm -r ~/.cache/moodcheck         # only if you used the program under its old name, moodcheck
-rm ~/talk.txt                         # any transcript you saved, and any history export
+rm ~/talk.txt ~/report.md        # any transcript, history export or report you saved (names are yours)
 ```
+
+Use `lisa safety-plan delete` instead if you want to remove only the plan and keep the history.
+`history delete` deliberately does not turn off the reminder: it holds no data, and you may want
+to keep it. After deleting, `lisa history delete` (and the web app's delete button) tells you if a
+reminder is still set up and names the command that removes it. On Windows, remove the task with
+the `schtasks /Delete` commands that `lisa remind --off` prints; Lisa cannot see Task Scheduler
+entries, so it does not remind you there.
 
 `history export`, `chat --save` and `report --out` write plaintext files that `history delete`
 does not know about, so all three refuse a path inside Lisa's data folder (after following
 links and `..`) and ask you to choose another place, such as your home folder. Keep those
 files elsewhere and delete them yourself, as above.
 
+A leftover old `moodcheck` data folder is not removed when a `lisa` one exists: `history delete`
+removes the `lisa` history only, and Lisa then starts using the old folder again (its
+`history.mcv` shows up as your history). Run `lisa history delete` a second time, or remove the
+`moodcheck` folder yourself, to get rid of it.
+
 If you used moodcheck before, also check for an old `moodcheck` data directory next to the
-`lisa` one (see "Where the files are"); `history delete` removes `history.mcv` there too.
+`lisa` one (see "Where the files are"). While a `lisa` folder exists, `history delete` does
+not touch it (see above).
 `history delete` overwrites the file once with random bytes, flushes it to disk, removes
 it, and removes the directory if it is empty. That does not guarantee the old bytes are
 gone: every save writes a new file, so blocks of earlier versions can stay on disk until the
 file system reuses them, and SSDs, journaling and snapshot file systems, and backups can keep
-copies. `history delete` and a passphrase change cannot remove those. Full-disk encryption is
+copies. `history delete` and a passphrase change cannot remove those. If `history.lisa` has a
+second hard link, it is overwritten through every name; that only matters if someone else can
+write to the folder, which is 0700. Full-disk encryption is
 the dependable protection. To remove the program itself, run
 `pip uninstall lisa-companion`.
 
