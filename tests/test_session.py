@@ -88,12 +88,31 @@ def test_without_save_goodbye_exits_at_once_and_writes_nothing(tmp_path, monkeyp
     assert list(work.iterdir()) == []
 
 
-def test_with_save_goodbye_needs_enough_words(tmp_path):
+def test_with_save_goodbye_with_enough_words_saves(tmp_path):
     path = tmp_path / "t.txt"
-    out = _session(["hi", EXIT_COMMAND, LONG, EXIT_COMMAND], save_path=path)
-    assert any("chat a little more" in line for line in out)
+    out = _session(["hi", LONG, EXIT_COMMAND], save_path=path)
+    assert not any("chat a little more" in line for line in out)
     assert path.read_text(encoding="utf-8") == f"{TRANSCRIPT_HEADER}\nhi\n{LONG}\n"
     assert any("were saved to" in line for line in out)
+
+
+def test_with_save_goodbye_always_ends_the_chat_even_with_few_words(tmp_path):
+    path = tmp_path / "t.txt"
+    unread = iter(["I feel tired", EXIT_COMMAND, EXIT_COMMAND, "never read"])
+    out = []
+    run(ElizaEngine(), read=lambda _p: next(unread), write=out.append, save_path=path)
+    assert list(unread) == [EXIT_COMMAND, "never read"]  # one good-bye was enough
+    assert not any("chat a little more" in line for line in out)
+    nothing = f"Nothing was saved (fewer than {MIN_WORDS} words)."
+    assert out.count(nothing) == 1
+    assert not path.exists()
+
+
+def test_with_save_goodbye_as_first_message_ends_and_says_nothing_saved(tmp_path):
+    path = tmp_path / "t.txt"
+    out = _session([EXIT_COMMAND], save_path=path)
+    assert f"Nothing was saved (fewer than {MIN_WORDS} words)." in out
+    assert not path.exists()
 
 
 def test_eof_saves_a_long_enough_conversation(tmp_path):
@@ -136,6 +155,7 @@ def test_crisis_exit_with_too_few_words_says_nothing_was_saved(tmp_path):
 def test_opening_line_states_when_saving_happens(tmp_path):
     out = _session([], save_path=tmp_path / "t.txt")
     assert any(str(MIN_WORDS) in line and "t.txt" in line for line in out)
+    assert any("any time" in line for line in out)
 
 
 def test_session_screens_even_if_an_engine_skips_the_screen():

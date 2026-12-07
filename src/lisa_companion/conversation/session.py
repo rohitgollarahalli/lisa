@@ -75,8 +75,9 @@ def run(
     """Chat until the user types ``good-bye``, input ends, or they press Ctrl-C.
 
     Nothing is written to disk unless ``save_path`` is given. With it, the
-    transcript is saved on ``good-bye`` or end of input once there are
-    ``MIN_WORDS`` words; Ctrl-C discards it. An exit that saves nothing says so.
+    transcript is saved on ``good-bye`` or end of input if there are at least
+    ``MIN_WORDS`` words; ``good-bye`` always ends the chat, and with fewer words nothing is
+    saved and it says so. Ctrl-C discards the transcript.
     ``country`` (a two-letter code) picks the helplines in the crisis message. ``on_crisis``,
     if given, is called with ``read`` and ``write`` once, right after the first crisis message
     (the helplines) has been shown, so it can offer the user's own safety plan. If it read a
@@ -100,9 +101,11 @@ def run(
     else:
         write(
             f"When you finish, your messages will be saved to {save_path} "
-            f"if there are at least {MIN_WORDS} words. Press Ctrl-C to leave without saving."
+            f"only if you have typed at least {MIN_WORDS} words; with fewer, nothing is saved. "
+            "Press Ctrl-C to leave without saving."
         )
-    write(f"When you'd like to finish, just type '{EXIT_COMMAND}'.")
+    suffix = " You can type it any time." if save_path is not None else ""
+    write(f"When you'd like to finish, just type '{EXIT_COMMAND}'.{suffix}")
     write("\nHello. How are you feeling today?")
 
     try:
@@ -124,14 +127,11 @@ def run(
                 break
 
             if message.lower() == EXIT_COMMAND:
-                if save_path is None:
-                    break
-                # Never hold someone in the conversation after a crisis message.
-                if crisis_seen or _enough_words(transcript):
+                # Good-bye always ends the chat, whoever is typing and however little
+                # they have said. With --save, too few words just means nothing is saved.
+                if save_path is not None:
                     _finish(save_path, transcript, write)
-                    break
-                write("Let's chat a little more so we can help. Tell me more about your problem.")
-                continue
+                break
 
             if len(message) <= MAX_MESSAGE_CHARS:
                 transcript.append(message)
