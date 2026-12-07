@@ -1203,3 +1203,22 @@ def test_web_delete_survives_an_unreadable_reminder_folder(
         folder.chmod(0o700)
     assert not at.exception
     assert any("Deleted." in unescape(s.value) for s in at.success)
+
+
+def test_web_partial_delete_counts_as_deleted_with_a_warning(
+    fast_kdf, isolated_data_dir, tmp_path, monkeypatch
+):
+    _reminder_home(tmp_path, monkeypatch)
+    history = vault.Vault.create(PASSPHRASE, isolated_data_dir, fast_kdf)
+    history.add(MEASURES["phq9"].score([0] * 9, 0))
+    at = start("History")
+    at.text_input[0].set_value(PASSPHRASE)
+    button(at, "Unlock").click().run()
+    (isolated_data_dir / ".history.lisa.dir.tmp").mkdir()
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    text = " ".join(unescape(w.value) for w in at.warning)
+    assert "history was deleted" in text and "full-disk encryption" in text
+    assert "lisa remind --off" in text
+    assert "vault" not in at.session_state
+    assert not (isolated_data_dir / "history.lisa").exists()

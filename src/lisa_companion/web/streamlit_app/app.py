@@ -507,10 +507,12 @@ def _delete_history() -> None:
             return
         else:
             vault.Vault.open(str(state["delete-pass"]))
-        deleted = vault.delete_vault()
+        deleted, partial = vault.delete_vault(), ""
     except vault.WrongPassphraseError as exc:
         state.delete_message = ("error", f"{exc}. Not deleted. Your history was not changed.")
         return
+    except vault.PartialDeleteError as exc:
+        deleted, partial = True, str(exc)
     except vault.VaultError as exc:
         state.delete_message = ("error", f"{exc}. Not deleted.")
         if state.get("vault") is not None:
@@ -523,7 +525,11 @@ def _delete_history() -> None:
     if deleted:
         text = "Deleted. " + vault.DELETE_NOTE
         note = remind.leftover_note()
-        state.delete_message = ("success", text + (" " + note if note else ""))
+        text += " " + note if note else ""
+        if partial:
+            state.delete_message = ("warning", f"{partial}. {text}")
+        else:
+            state.delete_message = ("success", text)
     else:
         note = remind.leftover_note()
         state.delete_message = (
@@ -580,7 +586,9 @@ def history_page(country: str) -> None:
     state = st.session_state
     message = state.pop("delete_message", None)
     if message is not None:
-        show = {"success": st.success, "info": st.info}.get(message[0], st.error)
+        show = {"success": st.success, "info": st.info, "warning": st.warning}.get(
+            message[0], st.error
+        )
         show(plain(message[1]))
     try:
         exists = vault.Vault.exists()

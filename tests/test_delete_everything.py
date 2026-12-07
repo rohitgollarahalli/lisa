@@ -256,3 +256,57 @@ def test_unreadable_reminder_folder_is_not_a_crash(homes, isolated_data_dir, fas
     finally:
         remind.systemd_dir().chmod(0o700)
     assert "Deleted." in capsys.readouterr().out
+
+
+def test_partial_delete_is_its_own_error(tmp_path, fast_kdf):
+    d = tmp_path / "lisa"
+    _everything(d)
+    (d / ".history.lisa.dir.tmp").mkdir()
+    with pytest.raises(vault.PartialDeleteError):
+        vault.delete_vault(d)
+
+
+def test_cli_partial_delete_prints_notes_and_exits_nonzero(
+    homes, isolated_data_dir, fast_kdf, capsys
+):
+    _install_reminder(homes)
+    _everything(isolated_data_dir)
+    (isolated_data_dir / ".history.lisa.dir.tmp").mkdir()
+    assert cli.main(["history", "delete", "--yes"]) == 1
+    captured = capsys.readouterr()
+    assert "history was deleted" in captured.err
+    assert "full-disk encryption" in captured.out and "lisa remind --off" in captured.out
+    assert not (isolated_data_dir / "history.lisa").exists()
+
+
+def test_clear_plan_on_plan_only_vault_unlinks_hard_linked_temp_and_skips_odd(tmp_path, fast_kdf):
+    outside = tmp_path / "precious.txt"
+    outside.write_text("keep me")
+    d = tmp_path / "lisa"
+    history = Vault.create(PASS, d)
+    history.set_safety_plan({"warning_signs": ["a"]})
+    os.link(outside, d / ".history.lisa.hard.tmp")
+    os.mkfifo(d / ".history.lisa.fifo.tmp")
+    with pytest.raises(vault.PartialDeleteError):
+        history.clear_safety_plan()
+    assert outside.read_text() == "keep me"
+    assert not (d / "history.lisa").exists()
+
+
+def test_swap_between_stat_and_open_is_refused(tmp_path, monkeypatch):
+    outside = tmp_path / "precious.txt"
+    outside.write_text("keep me")
+    victim = tmp_path / "history.lisa"
+    victim.write_bytes(b"mine")
+    real_open = os.open
+
+    def swapping_open(path, flags, *a, **k):
+        if Path(path) == victim:
+            victim.unlink()
+            os.link(outside, victim)  # now a name for someone else's file
+        return real_open(path, flags, *a, **k)
+
+    monkeypatch.setattr(vault.os, "open", swapping_open)
+    with pytest.raises(vault.VaultError, match="changed while deleting"):
+        vault._wipe_and_unlink(victim)
+    assert outside.read_text() == "keep me"

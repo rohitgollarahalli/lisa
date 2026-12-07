@@ -331,6 +331,11 @@ def cmd_delete(
             return 1
     try:
         vault.delete_vault(directory)
+    except vault.PartialDeleteError as exc:
+        _err(str(exc))
+        write(vault.DELETE_NOTE)
+        _note_reminder(write)
+        return 1
     except VaultError as exc:
         _err(str(exc))
         return 1

@@ -113,6 +113,10 @@ class VaultError(Exception):
     """Base class; the message is safe to show to the user."""
 
 
+class PartialDeleteError(VaultError):
+    """The history was deleted, but some other Lisa entry could not be and was left in place."""
+
+
 class VaultLocationError(VaultError):
     """The data directory is unsafe to use (a symlink, or owned by someone else)."""
 
@@ -828,11 +832,21 @@ class Vault:
                     _publish(self.directory, blob, replace=True)
                     self._records, self._plan = records, None
                     return
-                for stale in sorted(self.directory.glob(f".{self.path.name}.*.tmp")):
-                    _wipe_and_unlink(stale)
-                _wipe_and_unlink(self.path)
+                problems: list[str] = []
+                stale = sorted(self.directory.glob(f".{self.path.name}.*.tmp"))
+                _delete_owned([self.path], stale, problems)  # same policy as delete_vault
+                if self.path.exists():
+                    raise VaultError("the history file is still there after deleting it")
             self._records, self._plan = [], None
-            _remove_lock_and_directory(self.directory)
+            try:
+                _remove_lock_and_directory(self.directory)
+            except OSError as exc:
+                problems.append(f"cannot remove {LOCK_NAME}: {_why(exc)}")
+            if problems:
+                raise PartialDeleteError(
+                    "the safety plan and history were removed, but some other entries were "
+                    "left in place: " + "; ".join(problems)
+                )
         except OSError as exc:
             raise VaultError(f"cannot delete the safety plan: {_why(exc)}") from None
 
@@ -883,14 +897,23 @@ def _wipe_and_unlink(path: Path, *, wipe_links: bool = True) -> None:
     if path.is_symlink():
         path.unlink()
         return
-    info = path.stat()
+    info = path.lstat()
     if not stat.S_ISREG(info.st_mode):
         raise VaultError(f"{path.name} is not a regular file; refusing to delete it")
     if info.st_nlink > 1 and not wipe_links:
         path.unlink()
         return
     size = info.st_size
-    fd = os.open(path, os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0))
+    flags = os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    opened = os.fstat(fd)
+    # The name may have been swapped (a FIFO, or a link to someone else's file) since lstat.
+    if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (
+        info.st_dev,
+        info.st_ino,
+    ):
+        os.close(fd)
+        raise VaultError(f"{path.name} changed while deleting; refusing to overwrite it")
     with os.fdopen(fd, "wb") as fh:
         remaining = size
         while remaining > 0:
@@ -957,7 +980,7 @@ def delete_vault(directory: Path | None = None) -> bool:
         if any(path.exists() for path in paths):
             raise VaultError("the history file is still there after deleting it")
         if problems:
-            raise VaultError(
+            raise PartialDeleteError(
                 "your history was deleted, but some other entries were left in place: "
                 + "; ".join(problems)
             )
