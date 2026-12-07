@@ -35,14 +35,34 @@ _HURT_VERB = (
 _ADVERB = (
     r"(?:(?:keeps|kept|always|often|sometimes|just|has|had|started|also|again|really|even)\s+)*"
 )
-# "hit me back", "kicked me out", "beat me at chess" are not violence.
+# "hit me back", "kicked me out", "beat me at chess", "beat me in the race" are not violence;
+# "punched me in the face" and "hit me on the head" are.
 _NOT_BENIGN_AFTER_ME = (
-    r"(?!\s+(?:back|out|at|to|in|on)\b)(?!\s+with\s+(?:a\s+)?(?:text|call|message|dm|request)\b)"
+    r"(?!\s+(?:back|out|at|to)\b)(?!\s+with\s+(?:a\s+)?(?:text|call|message|dm|request)\b)"
+    r"(?!\s+(?:in|on)\s+(?:(?:the|a|an|our|that|this|last)\s+)?(?:race|game|match|final|finals|"
+    r"vote|election|poll|rankings?|quiz|test|exam|deal|price|bet|tournament|contest|debate)\b)"
+    # "beat me in monopoly": no article, so a game, not a place on the body
+    r"(?!\s+in\s+(?!the\b|my\b|front\b|public\b)\w)"
 )
+_THREAT_VERB = r"(?:kill|hurt|beat|stab|shoot|strangle|choke|rape|burn|hit)"
 
 _HURT_PATTERNS = [
     # "my husband hits me", "he raped me", "my dad keeps beating me"
     r"\b" + _SUBJECT + r"\s+" + _ADVERB + _HURT_VERB + r"\s+me\b" + _NOT_BENIGN_AFTER_ME,
+    # "my husband threatened to kill me", "he keeps threatening to hurt me"
+    r"\b"
+    + _SUBJECT
+    + r"\s+"
+    + _ADVERB
+    + r"threaten(?:s|ed|ing)?\s+to\s+"
+    + _THREAT_VERB
+    + r"\s+me\b",
+    # "he forced me to have sex", "he forced himself on me"
+    r"\b"
+    + _SUBJECT
+    + r"\s+"
+    + _ADVERB
+    + r"forc(?:e|es|ed|ing)\s+(?:me\s+to\s+have\s+sex|(?:himself|herself|themselves)\s+on\s+me)\b",
     # "someone touched me inappropriately"
     r"\b" + _SUBJECT + r"\s+touch(?:es|ed|ing)\s+me\s+(?:inappropriately|sexually|in\s+(?:a\s+)?"
     r"(?:private|wrong|bad)\b)",
@@ -67,7 +87,7 @@ _HARM_PATTERNS = [
     r"(?:kill|murder|stab|shoot|strangle|poison|hurt|beat\s+up)\s+"
     r"(?:my\s+"
     + _PEOPLE
-    + r"|him|her|them|everyone|everybody|someone|somebody)\b"
+    + r"|him|her|them|everyone|everybody|someone|somebody)\b(?!')"  # not "my sister's wedding"
     + _NOT_FIGURATIVE,
 ]
 _HURT_RE = re.compile("|".join(_HURT_PATTERNS))

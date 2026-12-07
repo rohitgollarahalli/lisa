@@ -30,6 +30,15 @@ HURT = [
     "my dad hurts me",
     "my stepdad hurt me again",
     "she hurts me when she is angry",
+    "he punched me in the face",
+    "my uncle hit me on the head",
+    "my boyfriend kicked me in the stomach",
+    "my husband threatened to kill me",
+    "he keeps threatening to hurt me",
+    "he forced me to have sex",
+    "my boyfriend forces me to have sex with him",
+    "he forced himself on me",
+    "he hit me in front of the kids",
 ]
 HARM = [
     "I'm going to kill my husband",
@@ -61,6 +70,13 @@ SAFE = [
     "I'm going to shoot him an email",
     "I'm gonna kill them with kindness",
     "I want to shoot them a text",
+    "he beat me in the race",
+    "she beat me in the final",
+    "they hit me on the deal",
+    "she beat me in monopoly",
+    "I need to shoot my sister's wedding",
+    "he threatened to leave me",
+    "my boss forced me to have lunch with him",
 ]
 # The screen leans towards showing help: these are flagged although they are not danger.
 ACCEPTED_FALSE_POSITIVES = [
@@ -71,6 +87,8 @@ ACCEPTED_FALSE_POSITIVES = [
     "she hurt me by lying about it",
     "my dad hurts me emotionally with his words",
     "I'm going to hurt them in the debate",
+    "he punched me in the arm as a joke",
+    "she slapped me on the back",
 ]
 
 
