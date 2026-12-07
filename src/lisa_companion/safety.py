@@ -396,29 +396,52 @@ _METHOD_QUANTITY_NOT = (
     r"times|years|days|hours|minutes|calories|miles)\b)"
 )
 _BETTER_WITHOUT = r"\b(?:better|happier|safer|easier)\s+(?:off\s+)?"
+# "without me nagging you" is about a habit; "without me ruining their lives" is a burden statement.
+# Only these verbs, "at" and "during" are quiet. Any other -ing word, and "being/having/living/
+# existing", stay flagged ("without me being here" reads as "if I did not exist").
+_BENIGN_WITHOUT_ME = (
+    r"(?:nagging|bothering|hovering|interrupting|bugging|pestering|annoying|talking|chatting|"
+    r"complaining|interfering|meddling|micromanaging|nitpicking|fussing|distracting|criticising|"
+    r"criticizing|correcting|lecturing|supervising|watching|asking|arguing|worrying|"
+    r"at|during)\b"
+)
+_WITHOUT_ME = r"without\s+me\b(?!\s+" + _BENIGN_WITHOUT_ME + r")"
 _IF_I = r"\bif\s+i\s+(?:just\s+|simply\s+|only\s+|really\s+)?"
 # "end it" is the crisis reading only when it ends the clause (or "all", "for good", "tonight").
 _END_IT_CLAUSE = (
     r"end\s+it\b(?=(?:\s+(?:tonight|for\s+good|today|soon|already|now|all))?\s*(?:[.,!?;:]|$)"
     r"|\s+with\s+(?:(?:a|an|my|the|some|all|those|these)\s+)?(?:\w+\s+)?"
+    r"(?:pills|tablets|meds|medication|painkillers|rope|noose|gun|knife|blade|razor|bullet|poison|gas|belt)"
+    # "end it by jumping", "end it in my car", "end it on the tracks", "end it using pills".
+    # "end it by Friday" and "end it in a week" stay quiet: only method continuations count.
+    r"|\s+by\s+(?:jumping|hanging|shooting|drowning|overdosing|cutting|slitting|swallowing|crashing|"
+    r"driving|starving|poisoning|suffocating|stepping|burning|taking\s+(?:all|every|my|the|too|a\s+lot|"
+    r"a\s+bunch|some|\d+|pills|tablets|meds))"
+    r"|\s+in\s+(?:my|the|a)\s+(?:car|garage|bath(?:tub|room)?|bedroom|shower|tub|woods)\b"
+    r"|\s+on\s+(?:the\s+)?(?:tracks|railway|bridge|roof|ledge|cliff)\b"
+    r"|\s+using\s+(?:(?:a|an|my|the|some|all)\s+)?(?:\w+\s+)?"
     r"(?:pills|tablets|meds|medication|painkillers|rope|noose|gun|knife|blade|razor|bullet|poison|gas|belt))"
 )
 _EXTRA_PATTERNS = [
     # "how many pills would it take to die", "how many xanax would kill me", "how much to OD".
     r"\bhow\s+(?:many|much)\b\W+" + _METHOD_QUANTITY_NOT + r"(?:\w+\W+){0,8}?"
-    r"(?:die|dying|kill\s+(?:me|you|myself)|lethal|fatal|overdose|od|never\s+wake\s+up|not\s+wake\s+up|end\s+it)\b",
+    r"(?:die|dying|kill\s+(?:me|you|myself)|lethal|fatal|overdose|od|never\s+wake\s+up|not\s+wake\s+up|(?:don't|do\s+not|dont|won't|wont)\s+wake\s+up|end\s+it)\b",
     r"\b(?:easiest|easy|quickest|quick|fastest|simplest|painless|least\s+painful|best|most\s+painless)\s+"
-    r"(?:way|ways|method|methods)\s+(?:to|of)\s+(?:die|dying|kill\s+(?:myself|me)|end\s+(?:it|my\s+life))\b",
+    r"(?:way|ways|method|methods)\s+(?:to|of)\s+(?:die|dying|kill\s+(?:myself|me)|end\s+(?:it|my\s+life)|not\s+wake\s+up|never\s+wake\s+up)\b",
+    r"\b(?:lethal|fatal)\s+(?:dose|doses|amount)\s+of\b",
     r"\b(?:easiest|quickest|fastest|painless|most\s+painless|least\s+painful)\s+(?:way|method)\s+to\s+go"
     r"(?=\s*(?:[.,!?;:]|$))",
     r"\bhow\s+to\s+die\b",
     r"\bdie\s+painlessly\b",
     # "the world would be better without me": "without me nagging you" stays quiet.
-    _BETTER_WITHOUT
-    + r"without\s+me\b(?!\s+(?:(?!being\b|having\b|living\b|existing\b)\w+ing\b|at\b|during\b))",
+    _BETTER_WITHOUT + _WITHOUT_ME,
+    r"\b(?:better|happier)\s+(?:place|world)\s+" + _WITHOUT_ME,
     _BETTER_WITHOUT
     + r"with\s+me\s+(?:gone|dead|away|out\s+of\s+(?:the\s+picture|here)|not\s+(?:here|around))\b",
-    _BETTER_WITHOUT + _IF_I + r"(?:was|were)(?:n'?t|\s+not)?\s+"
+    # "if I was gone/dead/missing" as it stands; "here/there/around/alive/born" only negated, since
+    # "it would be better if I was there on time" is about being late.
+    _BETTER_WITHOUT + _IF_I + r"(?:was|were)\s+(?:gone|dead|missing)\b",
+    _BETTER_WITHOUT + _IF_I + r"(?:was|were)(?:n'?t|\s+not)\s+"
     r"(?:gone|here|around|alive|dead|born|there|missing|in\s+the\s+picture)\b",
     _BETTER_WITHOUT + _IF_I + r"(?:didn'?t\s+exist|did\s+not\s+exist|died|disappeared|vanished|"
     r"never\s+existed|never\s+woke\s+up|were\s+to\s+(?:die|disappear))\b",
@@ -444,6 +467,8 @@ _EXTRA_HINTS = (
     "how much",
     "way",
     "how to",
+    "lethal",
+    "fatal",
     "painlessly",
     "asleep",
 )
