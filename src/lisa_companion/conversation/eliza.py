@@ -34,21 +34,129 @@ _REFLECTIONS = {
 }
 
 # Each pair is (compiled-pattern, list-of-response-templates).
+# Rules for painful disclosures come first. Their replies never echo the
+# person's words back as a question and never ask "why do you think", "do you
+# doubt" or "how do you know". Every word list is bounded on purpose: anything
+# not listed falls through to the general rules below.
+_I_AM = r"i(?:\s+am|'?m|\s+feel|\s+feel\s+like\s+i\s+am|\s+feel\s+like\s+i'?m)"
+_INTENSIFIER = r"(?:(?:so|really|completely|totally|just|truly)\s+)?"
+_WORTHLESS = r"worthless|hopeless|useless|unlovable|unwanted|a failure|a loser"
+# "nothing" only after "I am/I'm" ("I feel nothing" is a different statement).
+_NOTHING = r"i(?:\s+am|'?m)\s+(?:nothing|nobody)"
+# What may follow the word, so "useless at cooking" and "nothing like my brother"
+# stay with the general rules.
+_WORTHLESS_TAIL = (
+    r"(?:\s*(?:$|[,;.!])"
+    r"|\s+(?:and|but|because|lately|again|today|sometimes)\b"
+    r"|\s+to\s+(?:everyone|everybody|anyone|anybody|them|him|her)\b"
+    r"|\s+(?:right\s+now|all\s+the\s+time))"
+)
+# Things done to a person that can only be read one way.
+_HARM = (
+    r"hit|hurt|beaten|abused|threatened|attacked|assaulted|bullied|slapped|punched|"
+    r"kicked|choked|shoved|harassed|stalked|raped|molested|groomed"
+)
+# Words that are harm only when a person is named as the one doing it.
+_HARM_BY_PERSON = r"touched|forced|controlled|pushed around"
+_PERSON = (
+    r"(?:dad|daddy|father|stepdad|stepfather|mum|mom|mommy|mother|stepmom|stepmother|"
+    r"parents|husband|wife|partner|boyfriend|girlfriend|ex|brother|sister|uncle|aunt|"
+    r"grandfather|grandmother|grandpa|grandma|teacher|neighbou?r|boss)"
+)
+_BY_PERSON = (
+    rf"by\s+(?:(?:my|his|her|their)\s+)?{_PERSON}\b|by\s+(?:him|her|them|someone|somebody)\b"
+)
+_HARM_TAIL = (
+    r"(?:\s*(?:$|[,;.!])"
+    r"|\s+(?:again|badly|a\s+lot|sometimes|every\b|when\b|and\b|because\b|at\s+home)"
+    r")"
+)
+_VICTIM = r"(?:i(?:\s+am|'?m)\s+(?:being|getting|got)|i(?:'?ve|\s+have)\s+been|i\s+get|i\s+got)"
+_HARMER = (
+    rf"(?:(?:he|she|they|someone|somebody)|(?:my\s+)?{_PERSON})"
+    r"(?:\s+is|\s+are|'s|'re|\s+keeps)?"
+)
+_HARM_VERB = (
+    r"(?:hit|hits|hitting|beat|beats|beating|hurt|hurts|hurting|slap|slaps|slapped|"
+    r"slapping|punch|punches|punched|punching|kick|kicks|kicked|kicking|choke|chokes|"
+    r"choked|choking|threaten|threatens|threatened|threatening|abuse|abuses|abused|"
+    r"abusing|attack|attacks|attacked|attacking|rape|rapes|raped|raping|molest|molests|"
+    r"molested|molesting)"
+)
+_CONDITION = (
+    r"depress(?:ion|ed)|anxiety|ptsd|adhd|ocd|bipolar|autism|an eating disorder|"
+    r"a disorder|panic attacks?|social anxiety"
+)
+
 PAIRS: list[tuple[str, list[str]]] = [
+    (
+        rf"(?:{_I_AM}\s+{_INTENSIFIER}(?:{_WORTHLESS})|{_NOTHING}){_WORTHLESS_TAIL}.*",
+        [
+            "I'm really sorry you feel that way. It sounds painful, and I'm glad you told "
+            "me. Would you like to tell me more?",
+            "That sounds really hard to carry. You are welcome to say more, as much or as "
+            "little as you like.",
+        ],
+    ),
+    (
+        rf"{_VICTIM}\s+(?:(?:{_HARM})|(?:{_HARM_BY_PERSON})\s+(?:{_BY_PERSON}))"
+        rf"(?:{_HARM_TAIL}|\s+(?:{_BY_PERSON})\b).*"
+        rf"|{_HARMER}\s+{_HARM_VERB}\s+me{_HARM_TAIL}.*",
+        [
+            "I'm so sorry. That sounds frightening, and it is not your fault. Would you "
+            "like to tell me more, at your own pace?",
+            "Thank you for telling me. What is happening to you matters, and you deserve to "
+            "be safe. I'm here to listen.",
+        ],
+    ),
+    (
+        r"i(?:'m|\s+am)?\s*(?:keep\s+)?hear(?:ing)?\s+voices\b.*",
+        [
+            "That sounds really unsettling. Thank you for telling me. What is it like for you?",
+            "I'm glad you told me. That must be hard to live with. Would you like to say "
+            "more about it?",
+        ],
+    ),
+    (
+        r"i\s+can'?t\s+stop\s+crying\b.*|i\s+keep\s+crying\b.*",
+        [
+            "That sounds exhausting, and it's okay to cry. I'm here to listen. Would you "
+            "like to tell me more?",
+            "I'm sorry it's so heavy right now. You can take your time and say as much as "
+            "you like.",
+        ],
+    ),
+    (
+        rf"i\s+think\s+(?:i\s+have|i've\s+got|i\s+might\s+have|i\s+may\s+have|i'm|i\s+am)\s+"
+        rf"(?:(?:got|a|some)\s+)?(?:{_CONDITION})\b.*",
+        [
+            "Thank you for telling me. I'm a program, so I can't say what it is, but what "
+            "you are feeling matters. Would you like to tell me more?",
+            "That sounds like a lot to be dealing with. I can't tell what it is, but I'm "
+            "here to listen. What has it been like?",
+        ],
+    ),
+    (
+        r"i(?:'?m|\s+am)\s+(?:being|getting|got)(?:\s+.*)?",
+        [
+            "Thank you for telling me. Would you like to say more about that?",
+            "I'm listening. What is that like for you?",
+        ],
+    ),
     (
         r"i need (.*)",
         [
             "Why do you need {0}?",
             "Would it really help you to get {0}?",
-            "Are you sure you need {0}?",
+            "What would having {0} change for you?",
         ],
     ),
     (
         r"why can'?t i ([^?]*)\??",
         [
-            "Do you think you should be able to {0}?",
+            "That sounds frustrating. What feels hardest about it?",
             "If you could {0}, what would you do?",
-            "Have you really tried?",
+            "I'm sorry it feels that way. Would you like to tell me more?",
         ],
     ),
     (
@@ -62,15 +170,15 @@ PAIRS: list[tuple[str, list[str]]] = [
     (
         r"i can'?t (.*)",
         [
-            "How do you know you can't {0}?",
-            "Perhaps you could {0} if you tried.",
+            "That sounds hard. What makes it so difficult?",
+            "I'm sorry it feels that way. Would you like to tell me more?",
             "What would it take for you to {0}?",
         ],
     ),
     (
         r"i am (.*)",
         [
-            "Did you come to me because you are {0}?",
+            "Tell me more about being {0}.",
             "How long have you been {0}?",
             "How do you feel about being {0}?",
         ],
@@ -79,7 +187,7 @@ PAIRS: list[tuple[str, list[str]]] = [
         r"i'?m (.*)",
         [
             "How does being {0} make you feel?",
-            "Why do you think you're {0}?",
+            "Tell me more about being {0}.",
         ],
     ),
     (
@@ -93,15 +201,15 @@ PAIRS: list[tuple[str, list[str]]] = [
     (
         r"i think (.*)",
         [
-            "Do you doubt {0}?",
-            "Do you really think so?",
-            "But you're not sure {0}?",
+            "Thank you for telling me. Would you like to say more about that?",
+            "What is that like for you?",
+            "I'm listening. Tell me more.",
         ],
     ),
     (
         r"because (.*)",
         [
-            "Is that the real reason?",
+            "Thank you for explaining. What else comes to mind?",
             "What other reasons come to mind?",
         ],
     ),
@@ -199,9 +307,10 @@ class ElizaEngine(Engine):
         self._rng = rng or random.Random()
 
     def _generate(self, message: str) -> str:
+        message = message.replace("\u2019", "'").strip()
         for pattern, responses in _COMPILED:
             match = pattern.match(message.rstrip(".!"))
             if match:
-                groups = [_reflect(g) for g in match.groups()]
+                groups = [_reflect(g or "") for g in match.groups()]
                 return self._rng.choice(responses).format(*groups)
         return "Please tell me more."
