@@ -14,7 +14,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from lisa_companion import vault
+from lisa_companion import remind, vault
 from lisa_companion.helplines import crisis_message
 from lisa_companion.screening.guidance import NOT_A_DIAGNOSIS
 from lisa_companion.screening.measures import MEASURES
@@ -293,6 +293,13 @@ def cmd_passphrase(
     return 0
 
 
+def _note_reminder(write: Write) -> None:
+    """Say if a `lisa remind --install` reminder is still set up; deleting history keeps it."""
+    note = remind.leftover_note()
+    if note:
+        write(note)
+
+
 def cmd_delete(
     yes: bool,
     read: Read = input,
@@ -304,6 +311,7 @@ def cmd_delete(
         path = folder / vault.history_file_name(folder)
         if not Vault.exists(folder):
             write("No saved history to delete.")
+            _note_reminder(write)
             return 0
     except VaultError as exc:
         _err(str(exc))
@@ -328,4 +336,5 @@ def cmd_delete(
         return 1
     write("Deleted.")
     write(vault.DELETE_NOTE)
+    _note_reminder(write)
     return 0

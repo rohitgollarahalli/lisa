@@ -15,7 +15,7 @@ from typing import Any
 
 import streamlit as st
 
-from lisa_companion import vault
+from lisa_companion import remind, vault
 from lisa_companion.conversation.engine import Reply
 from lisa_companion.conversation.session import MAX_MESSAGE_CHARS, needs_crisis_reply
 from lisa_companion.helplines import (
@@ -521,7 +521,9 @@ def _delete_history() -> None:
     state["delete-confirm"] = ""
     state["delete-pass"] = ""
     if deleted:
-        state.delete_message = ("success", "Deleted. " + vault.DELETE_NOTE)
+        text = "Deleted. " + vault.DELETE_NOTE
+        note = remind.leftover_note()
+        state.delete_message = ("success", text + (" " + note if note else ""))
     else:
         state.delete_message = ("info", "There was no saved history to delete.")
 

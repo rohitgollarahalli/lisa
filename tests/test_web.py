@@ -1138,3 +1138,23 @@ def test_real_clock_rises_with_and_without_boottime(monkeypatch):
     assert guard.now() >= first
     monkeypatch.delattr("time.CLOCK_BOOTTIME", raising=False)
     assert isinstance(guard.now(), float)
+
+
+def test_web_delete_mentions_a_reminder_that_is_still_set_up(
+    fast_kdf, isolated_data_dir, tmp_path, monkeypatch
+):
+    from lisa_companion import remind
+
+    home = tmp_path / "home"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.setattr(remind, "detect_platform", lambda: "linux")
+    remind.systemd_dir().mkdir(parents=True)
+    (remind.systemd_dir() / "lisa-checkin.timer").write_text("t")
+    history = vault.Vault.create(PASSPHRASE, isolated_data_dir, fast_kdf)
+    history.add(MEASURES["phq9"].score([0] * 9, 0))
+    at = start("History")
+    at.text_input[0].set_value(PASSPHRASE)
+    button(at, "Unlock").click().run()
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    assert any("lisa remind --off" in unescape(s.value) for s in at.success)

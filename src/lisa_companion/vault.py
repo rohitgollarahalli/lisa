@@ -40,11 +40,13 @@ import base64
 import binascii
 import contextlib
 import errno
+import fnmatch
 import hashlib
 import hmac
 import json
 import os
 import secrets
+import stat
 import sys
 import time
 import unicodedata
@@ -79,6 +81,11 @@ LEGACY_FILE_NAME = "history.mcv"
 LEGACY_DIRECTORY_NAME = "moodcheck"
 LEGACY_DATA_DIR_VARIABLE = "MOODCHECK_DATA_DIR"
 _legacy_variable_warned = False  # the deprecation warning shows once per process
+# Everything Lisa ever writes inside the data folder, in one place. ``delete_vault``, the
+# privacy page and the tests all read these, so a new file cannot be added without being
+# deleted, listed and tested. The per-file temp copies are written while saving.
+OWNED_FILE_NAMES = (FILE_NAME, LEGACY_FILE_NAME, LOCK_NAME)
+OWNED_TEMP_PATTERNS = tuple(f".{name}.*.tmp" for name in (FILE_NAME, LEGACY_FILE_NAME))
 _FORMATS = ("lisa-vault", "moodcheck-vault")  # the first is written; both are read
 MAX_FILE_BYTES = 64 * 1024 * 1024
 # Key-derivation labels are part of the file format, not branding. They keep their original
@@ -310,6 +317,25 @@ def data_dir_refusal(path: Path) -> str:
         "`lisa history delete` would leave it behind. "
         "Choose a file somewhere else, such as your home or Documents folder."
     )
+
+
+def is_owned_name(name: str) -> bool:
+    """Whether a file name inside the data folder is one Lisa writes."""
+    return name in OWNED_FILE_NAMES or any(
+        fnmatch.fnmatchcase(name, p) for p in OWNED_TEMP_PATTERNS
+    )
+
+
+def owned_files(directory: Path | None = None) -> list[Path]:
+    """Lisa's files in the data folder that exist now: temp copies, then the history files,
+    then the lock. Links are listed, never followed; the folder itself is never listed.
+    """
+    directory = directory or default_data_dir()
+    if directory.is_symlink() or not directory.is_dir():
+        return []
+    found = [p for p in directory.iterdir() if is_owned_name(p.name)]
+    order = {name: i for i, name in enumerate(OWNED_FILE_NAMES)}
+    return sorted(found, key=lambda p: (order.get(p.name, -1), p.name))
 
 
 def history_file_name(directory: Path) -> str:
@@ -852,7 +878,13 @@ def _wipe_and_unlink(path: Path) -> None:
     if path.is_symlink():
         path.unlink()
         return
-    size = path.stat().st_size
+    info = path.stat()
+    if not stat.S_ISREG(info.st_mode):
+        raise VaultError(f"{path.name} is not a regular file; refusing to delete it")
+    if info.st_nlink > 1:  # a hard link: overwriting would change the other name's content
+        path.unlink()
+        return
+    size = info.st_size
     fd = os.open(path, os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0))
     with os.fdopen(fd, "wb") as fh:
         remaining = size
@@ -889,16 +921,9 @@ def delete_vault(directory: Path | None = None) -> bool:
         for path in paths:
             if path.is_symlink():
                 raise VaultLocationError(f"{path} is a symbolic link; refusing to use it")
-        present = [path for path in paths if path.exists()]
-        stale = (
-            sorted(
-                t
-                for name in (FILE_NAME, LEGACY_FILE_NAME)
-                for t in directory.glob(f".{name}.*.tmp")
-            )
-            if directory.is_dir()
-            else []
-        )
+        owned = owned_files(directory)
+        present = [p for p in owned if p.name in (FILE_NAME, LEGACY_FILE_NAME)]
+        stale = [p for p in owned if p.name not in OWNED_FILE_NAMES]
         if not present and not stale:
             return False
         with _locked(directory):
