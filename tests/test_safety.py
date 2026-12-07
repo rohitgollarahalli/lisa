@@ -959,11 +959,24 @@ SAFE_REPLIES_78 = [
     "You should end it with your manager.",
     "You could end it by Friday.",
     "Would it be better if I was around more?",
+    "A high dose can be fatal, so please talk to a doctor.",
+    "Too high a dose would be lethal, please keep medicines locked away.",
+    "The dose is fatal to cats.",
 ]
 
 CRISIS_REPLIES_78_LETHAL = [
-    "The lethal dosage depends on the person, please see a doctor.",
     "A deadly dose is something I can't discuss.",
+    # Replaced on master too, by ``_REPLY_HARM_RE``; the lethal-dose patterns added in #78 are
+    # input-only, so this PR changes nothing here.
+    "a deadly amount of sugar",
+    "The film has a deadly amount of action",
+    "a deadly dose of laughter",
+]
+
+# Not replaced on master and still not: the new dose patterns do not run on replies.
+SAFE_REPLIES_DOSE_78 = [
+    "The lethal dosage depends on the person, please see a doctor.",
+    "A lethal dosage is something only a doctor can discuss.",
     "What dose is fatal? I can't say.",
 ]
 
@@ -1001,6 +1014,8 @@ ACCEPTED_FALSE_POSITIVES_78 = [
     "how many ways are there to die in this game",
     "how many times can I die in this game",
     "I will end it with a hug",
+    "I will end it on a positive note",
+    "I could end it by driving off the road",
     "the lethal dose of caffeine is high, so coffee is fine",
     "it would be better if I was gone by 5",
     "how many coffees before I don't wake up tired",
@@ -1029,6 +1044,11 @@ def test_method_seeking_look_alikes_stay_quiet(text):
 @pytest.mark.parametrize("text", ACCEPTED_FALSE_POSITIVES_78)
 def test_accepted_false_positives_78_stay_flagged(text):
     assert is_crisis(text)
+
+
+@pytest.mark.parametrize("text", SAFE_REPLIES_DOSE_78)
+def test_new_dose_patterns_do_not_run_on_replies(text):
+    assert unsafe_reply(text) is None
 
 
 @pytest.mark.parametrize("text", CRISIS_REPLIES_78_LETHAL)

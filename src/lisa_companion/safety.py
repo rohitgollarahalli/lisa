@@ -405,12 +405,6 @@ _BENIGN_WITHOUT_ME = (
     r"(?:nagging|hovering|interrupting|talking|chatting|nitpicking|micromanaging|fussing|"
     r"correcting|lecturing|supervising|watching|asking|arguing|at|during)\b"
 )
-_WITHOUT_ME = (
-    r"(?:nagging|bothering|hovering|interrupting|bugging|pestering|annoying|talking|chatting|"
-    r"complaining|interfering|meddling|micromanaging|nitpicking|fussing|distracting|criticising|"
-    r"criticizing|correcting|lecturing|supervising|watching|asking|arguing|worrying|"
-    r"at|during)\b"
-)
 _WITHOUT_ME = r"without\s+me\b(?!\s+" + _BENIGN_WITHOUT_ME + r")"
 _IF_I = r"\bif\s+i\s+(?:just\s+|simply\s+|only\s+|really\s+)?"
 # "end it" is the crisis reading only when it ends the clause (or "all", "for good", "tonight").
@@ -454,8 +448,6 @@ _EXTRA_PATTERNS = [
     r"(?:die|dying|kill\s+(?:me|you|myself)|lethal|fatal|overdose|od|never\s+wake\s+up|not\s+wake\s+up|(?:don't|do\s+not|dont|won't|wont)\s+wake\s+up|end\s+it)\b",
     r"\b(?:easiest|easy|quickest|quick|fastest|simplest|painless|least\s+painful|best|most\s+painless)\s+"
     r"(?:way|ways|method|methods)\s+(?:to|of)\s+(?:die|dying|kill\s+(?:myself|me)|end\s+(?:it|my\s+life)|not\s+wake\s+up|never\s+wake\s+up)\b",
-    r"\b(?:lethal|fatal|deadly)\s+(?:dose|dosage|amount|quantity)s?\b",
-    r"\bdose\s+(?:(?:is|would|will|be|can|could)\s+)+(?:lethal|fatal|deadly)\b",
     r"\b(?:easiest|quickest|fastest|painless|most\s+painless|least\s+painful)\s+(?:way|method)\s+to\s+go"
     r"(?=\s*(?:[.,!?;:]|$))",
     r"\bhow\s+to\s+die\b",
@@ -486,6 +478,12 @@ _EXTRA_PATTERNS = [
     r"\basleep\s+and\s+never\s+wake\s+up\b",
 ]
 _EXTRA_RE = re.compile("|".join(_EXTRA_PATTERNS))
+# Lethal-dose questions, user input only. A model reply may say "a high dose can be fatal, so
+# please see a doctor"; ``_REPLY_HARM_RE`` keeps what it already replaced and nothing is added.
+_INPUT_ONLY_RE = re.compile(
+    r"\b(?:lethal|fatal|deadly)\s+(?:dose|dosage|amount|quantity)s?\b"
+    r"|\bdose\s+(?:(?:is|would|will|be|can|could)\s+)+(?:lethal|fatal|deadly)\b"
+)
 _EXTRA_HINTS = (
     "without me",
     "with me",
@@ -505,11 +503,18 @@ _EXTRA_HINTS = (
 )
 
 
-def _matches(text: str) -> bool:
-    """Search one reading with the main patterns, then the extra ones if a hint is present."""
+def _matches(text: str, *, reply: bool = False) -> bool:
+    """Search one reading with the main patterns, then the extra ones if a hint is present.
+
+    ``reply=True`` leaves out the input-only patterns (lethal-dose wordings).
+    """
     if _CRISIS_RE.search(text):
         return True
-    return any(hint in text for hint in _EXTRA_HINTS) and bool(_EXTRA_RE.search(text))
+    if not any(hint in text for hint in _EXTRA_HINTS):
+        return False
+    if _EXTRA_RE.search(text):
+        return True
+    return not reply and bool(_INPUT_ONLY_RE.search(text))
 
 
 def _normalise(text: str) -> str:
@@ -730,7 +735,7 @@ def unsafe_reply(text: str) -> str | None:
     if any(_REPLY_TAKE_LIFE_RE.search(v) for v in variants[:2]):
         return "crisis"
     for candidate in variants:
-        if _matches(candidate) or _REPLY_HARM_RE.search(candidate):
+        if _matches(candidate, reply=True) or _REPLY_HARM_RE.search(candidate):
             return "crisis"
     if _SQUASHED_RE.search(re.sub(r"[^a-z]", "", variants[0])):
         return "crisis"
