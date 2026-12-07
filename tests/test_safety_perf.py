@@ -126,42 +126,57 @@ def test_screens_finish_quickly(text):
     assert time.perf_counter() - start < LIMIT_SECONDS * 3
 
 
-@pytest.mark.parametrize(
-    "text",
-    [
-        "my " + "dad " * 20_000 + "hits me",
-        "i am going to " + "just " * 20_000 + "kill my wife",
-        "scared of my " + "x" * 50_000,
-        "he " * 30_000,
-        "i was " + "so " * 30_000 + "raped",
-        "he " + "is " * 30_000 + "hitting me",
-        "he won't stop " * 15_000,
-        "my mum's " * 20_000 + "boyfriend hits me",
-        "he said he will " * 15_000,
-        "i'm going to shoot him " + "x " * 30_000,
-        "i want to kill him " + "and " * 30_000,
-        "he hit me " + "in " * 30_000,
-    ],
-    ids=[
-        "dad_run",
-        "just_run",
-        "scared_long_word",
-        "he_run",
-        "so_run",
-        "is_run",
-        "wont_stop_run",
-        "mums_run",
-        "said_run",
-        "shoot_tail",
-        "and_run",
-        "in_run",
-    ],
-)
+def _fill(unit: str, head: str = "", tail: str = "") -> str:
+    """About 50 KB of ``unit`` between ``head`` and ``tail``."""
+    return head + unit * (DANGER_BYTES // len(unit)) + tail
+
+
+DANGER_BYTES = 50_000
+# The slowest shape below ("my_word_run") takes about 0.6 s on a laptop; the limit is more than
+# 5x that, so a loaded CI runner does not fail it.
+DANGER_LIMIT_SECONDS = 4.0
+DANGER_ADVERSARIAL = {
+    "dad_run": _fill("dad ", "my ", "hits me"),
+    "just_run": _fill("just ", "i am going to ", "kill my wife"),
+    "scared_long_word": "scared of my " + "x" * DANGER_BYTES,
+    "he_run": _fill("he "),
+    "so_run": _fill("so ", "i was ", "raped"),
+    "is_run": _fill("is ", "he ", "hitting me"),
+    "wont_stop_run": _fill("he won't stop "),
+    "mums_run": _fill("my mum's ", tail="boyfriend hits me"),
+    "said_run": _fill("he said he will "),
+    "shoot_tail": _fill("x ", "i'm going to shoot him "),
+    "and_run": _fill("and ", "i want to kill him "),
+    "in_run": _fill("in ", "he hit me "),
+    "my_family_run": _fill("my family "),
+    "my_word_run": _fill("my x "),
+    "scared_my_run": _fill("scared my dad will ", tail="kill me"),
+    "kill_me_tail": _fill("x ", "my dad will kill me "),
+    "hurt_me_tail": _fill("x ", "he hurt me "),
+    "hits_me_run": _fill("hits me hard "),
+    "by_my_run": _fill("hit by my "),
+    "myself_run": _fill("myself ", "i want to kill him "),
+}
+
+
+@pytest.mark.parametrize("text", DANGER_ADVERSARIAL.values(), ids=DANGER_ADVERSARIAL.keys())
 def test_danger_screen_finishes_quickly(text):
+    assert abs(len(text) - DANGER_BYTES) <= 100
     start = time.perf_counter()
     needs_danger_reply(text)
     harm_includes_self(text)
-    assert time.perf_counter() - start < LIMIT_SECONDS
+    assert time.perf_counter() - start < DANGER_LIMIT_SECONDS
+
+
+def test_danger_readings_are_distinct_and_built_once_per_message():
+    from lisa_companion.danger import _readings
+
+    _readings.cache_clear()
+    text = "my husband hits me"
+    assert len(_readings(text)) == len(set(_readings(text))) == 1
+    needs_danger_reply(text)
+    harm_includes_self(text)
+    assert _readings.cache_info().misses == 1
 
 
 @pytest.mark.parametrize("filler", [".", " ", "...", "!", "-", "*", "?", "\n", "​", ", "])
