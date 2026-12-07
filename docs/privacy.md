@@ -110,8 +110,10 @@ unprivileged user namespaces).
   (`%LOCALAPPDATA%\lisa` on Windows).
 - Files inside the data directory, and only these: `history.lisa` (the history and the safety
   plan), `history.mcv` (the same, under the old name), `.lock` (empty, used while saving) and
-  short-lived `.history.lisa.*.tmp` / `.history.mcv.*.tmp` copies made while saving. They are
-  all removed by `lisa history delete`.
+  short-lived `.history.lisa.*.tmp` / `.history.mcv.*.tmp` copies made while saving.
+  `lisa history delete` removes all of them, but only when a history file or a temp copy is
+  there; a folder holding nothing but `.lock` is left as it is (the command says there is no
+  saved history).
 - Reminder files: `lisa-checkin.service` and `lisa-checkin.timer` (Linux, systemd user
   folder), `com.lisa.checkin.plist` (macOS, `~/Library/LaunchAgents`). Outside the data
   directory.
@@ -189,9 +191,11 @@ removes the `lisa` history only, and Lisa then starts using the old folder again
 `moodcheck` folder yourself, to get rid of it.
 
 If you used moodcheck before, also check for an old `moodcheck` data directory next to the
-`lisa` one (see "Where the files are"); `history delete` removes `history.mcv` there too.
+`lisa` one (see "Where the files are"). While a `lisa` folder exists, `history delete` does
+not touch it (see above).
 `history delete` overwrites the file once with random bytes, flushes it to disk, removes
-it, and removes the directory if it is empty. That does not guarantee the old bytes are
+it, and removes the directory if it is empty. If `history.lisa` has a second hard link, it is overwritten through every name; that only
+matters if someone else can write to the folder, which is 0700. That does not guarantee the old bytes are
 gone: every save writes a new file, so blocks of earlier versions can stay on disk until the
 file system reuses them, and SSDs, journaling and snapshot file systems, and backups can keep
 copies. `history delete` and a passphrase change cannot remove those. Full-disk encryption is

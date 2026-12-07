@@ -60,6 +60,8 @@ def test_hand_made_leftovers_are_all_listed(isolated_data_dir, fast_kdf):
 def test_privacy_page_lists_every_owned_name_and_reminder_file():
     for name in (*vault.OWNED_FILE_NAMES, *remind.REMINDER_FILE_NAMES):
         assert f"`{name}`" in PRIVACY, f"{name} is not on the privacy page"
+    for pattern in vault.OWNED_TEMP_PATTERNS:
+        assert f"`{pattern}`" in PRIVACY, pattern
     for text in ("lisa report --out", "lisa safety-plan", "lisa remind --install"):
         assert f"| `{text}" in PRIVACY, f"no table row for {text}"
     for text in ("lisa remind --off", "lisa safety-plan delete"):
@@ -291,6 +293,29 @@ def test_clear_plan_on_plan_only_vault_unlinks_hard_linked_temp_and_skips_odd(tm
         history.clear_safety_plan()
     assert outside.read_text() == "keep me"
     assert not (d / "history.lisa").exists()
+
+
+def test_clear_plan_with_stray_legacy_file_beside_history_is_a_full_delete(tmp_path, fast_kdf):
+    d = tmp_path / "lisa"
+    history = Vault.create(PASS, d)
+    history.set_safety_plan({"warning_signs": ["a"]})
+    (d / "history.mcv").write_bytes(b"x")  # same policy as delete_vault: both names go
+    history.clear_safety_plan()
+    assert not d.exists()
+    assert history.safety_plan() is None
+
+
+def test_still_there_error_names_the_reason(tmp_path, fast_kdf):
+    d = tmp_path / "lisa"
+    Vault.create(PASS, d).add(_result())
+    (d / "history.mcv").mkdir()
+    with pytest.raises(vault.VaultError, match="not a regular file"):
+        vault.delete_vault(d)
+    history = Vault.create(PASS, tmp_path / "other")
+    history.set_safety_plan({"warning_signs": ["a"]})
+    (tmp_path / "other" / "history.mcv").mkdir()
+    with pytest.raises(vault.VaultError, match="not a regular file"):
+        history.clear_safety_plan()
 
 
 def test_swap_between_stat_and_open_is_refused(tmp_path, monkeypatch):

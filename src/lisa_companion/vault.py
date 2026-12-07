@@ -833,10 +833,13 @@ class Vault:
                     self._records, self._plan = records, None
                     return
                 problems: list[str] = []
-                stale = sorted(self.directory.glob(f".{self.path.name}.*.tmp"))
-                _delete_owned([self.path], stale, problems)  # same policy as delete_vault
-                if self.path.exists():
-                    raise VaultError("the history file is still there after deleting it")
+                # Fixed names, not ``self.path``: it changes once history.lisa is gone.
+                paths = [self.directory / FILE_NAME, self.directory / LEGACY_FILE_NAME]
+                present = [p for p in paths if p.exists() or p.is_symlink()]
+                stale = [p for p in owned_files(self.directory) if p.name not in OWNED_FILE_NAMES]
+                _delete_owned(present, stale, problems)  # same policy as delete_vault
+                if any(p.exists() or p.is_symlink() for p in paths):
+                    raise VaultError(_still_there(problems))
             self._records, self._plan = [], None
             try:
                 _remove_lock_and_directory(self.directory)
@@ -943,6 +946,11 @@ def _delete_owned(present: list[Path], stale: list[Path], problems: list[str]) -
             problems.append(str(exc))
 
 
+def _still_there(problems: list[str]) -> str:
+    message = "the history file is still there after deleting it"
+    return f"{message}: {'; '.join(problems)}" if problems else message
+
+
 def delete_vault(directory: Path | None = None) -> bool:
     """Overwrite the history file (and stale temp files) once with random bytes, unlink them.
 
@@ -977,8 +985,8 @@ def delete_vault(directory: Path | None = None) -> bool:
                 _remove_lock_and_directory(directory)
             except OSError as exc:
                 problems.append(f"cannot remove {LOCK_NAME}: {_why(exc)}")
-        if any(path.exists() for path in paths):
-            raise VaultError("the history file is still there after deleting it")
+        if any(path.exists() or path.is_symlink() for path in paths):
+            raise VaultError(_still_there(problems))
         if problems:
             raise PartialDeleteError(
                 "your history was deleted, but some other entries were left in place: "
