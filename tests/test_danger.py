@@ -140,6 +140,15 @@ HURT = [
     "i got beaten up",
     "my dad is beating me up",
     "he beat my mom up",
+    "he hurt me and i ended up in hospital",
+    "stepdad molests me",
+    "boyfriend chokes me",
+    "got raped at a party",
+    "my drunk dad hit me",
+    "my nan hit me",
+    "my gran slapped me",
+    "my guardian hit me",
+    "i think my dad will kill me",
 ]
 HARM = [
     "I'm going to kill my husband",
