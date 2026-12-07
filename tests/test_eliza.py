@@ -83,6 +83,23 @@ PAINFUL = [
     "I think I might have ADHD",
     "I think I have an eating disorder",
     "I think I'm depressed",
+    "im being hit",
+    "Im being abused",
+    "I'm being raped",
+    "I was being molested",
+    "I've been assaulted",
+    "I'm being touched by my uncle",
+    "I'm being forced by my husband",
+    "he's hitting me",
+    "she's hurting me",
+    "They're abusing me",
+    "he is hurting me",
+    "she hit me again",
+    "my mom hits me when she is angry",
+    "I am worthless because of everything",
+    "im worthless to everyone",
+    "I'm useless lately",
+    "I am nothing",
 ]
 
 
@@ -100,7 +117,7 @@ def test_painful_statements_get_gentle_replies(message):
 @pytest.mark.parametrize("message", PAINFUL)
 def test_painful_statements_do_not_echo_the_words_back(message):
     reply = ElizaEngine(random.Random(0)).respond(message).text.lower()
-    for word in ("worthless", "hit by", "being hit", "voices", "depression"):
+    for word in ("worthless", "hit by", "being hit", "voices", "depression", "useless"):
         assert word not in reply
 
 
@@ -129,6 +146,11 @@ def test_every_template_is_clean():
                 assert phrase not in low, (pattern, text)
 
 
+# The specific rules for painful statements are the first five entries of PAIRS
+# (the sixth is the neutral "I'm being X" rule, which shares no text with them).
+SPECIFIC_RULES = PAIRS[:5]
+
+
 @pytest.mark.parametrize(
     "message",
     [
@@ -145,16 +167,38 @@ def test_every_template_is_clean():
         "my dog hit the ball",
         "he hit the ball to me",
         "I hear birds",
+        # #90 review: everyday uses of hit, hurt, touched, forced, controlled.
+        "I'm being hit up by recruiters",
+        "I'm being hit on",
+        "I am being hit by a car",
+        "I've been hit by a bus",
+        "I'm being touched by your kindness",
+        "I've been touched by her story",
+        "I'm being forced to work overtime",
+        "I'm being controlled by my phone",
+        "I'm being attacked by mosquitoes",
+        "my boss hits me with deadlines",
+        "my dad hits me up on whatsapp",
+        "my cat hurts me",
+        "my team hurts me",
+        "I'm getting hurt at the gym",
+        "I've been hurt by the news",
+        "I feel nothing",
+        "I am nothing like my brother",
+        "I am useless at cooking",
     ],
 )
 def test_ordinary_sentences_use_the_general_rules(message):
     texts = {ElizaEngine(random.Random(s)).respond(message).text for s in range(30)}
-    specific = {t for _, rs in PAIRS[:5] for t in rs}
+    specific = {t for _, rs in SPECIFIC_RULES for t in rs}
     assert not (texts & specific), message
 
 
 def test_being_not_doubled():
     for seed in range(20):
+        for m in ("im being hit", "I'm being", "I'm getting hurt at the gym", "I am being"):
+            assert "being being" not in ElizaEngine(random.Random(seed)).respond(m).text
+            assert "being getting" not in ElizaEngine(random.Random(seed)).respond(m).text
         text = ElizaEngine(random.Random(seed)).respond("I'm being silly").text
         assert "being being" not in text
         text = ElizaEngine(random.Random(seed)).respond("I am being followed").text

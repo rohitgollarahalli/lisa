@@ -38,18 +38,50 @@ _REFLECTIONS = {
 # person's words back as a question and never ask "why do you think", "do you
 # doubt" or "how do you know". Every word list is bounded on purpose: anything
 # not listed falls through to the general rules below.
-_I_AM = r"i(?:\s+am|'m|\s+feel|\s+feel\s+like\s+i\s+am|\s+feel\s+like\s+i'm)"
+_I_AM = r"i(?:\s+am|'?m|\s+feel|\s+feel\s+like\s+i\s+am|\s+feel\s+like\s+i'?m)"
 _INTENSIFIER = r"(?:(?:so|really|completely|totally|just|truly)\s+)?"
-_WORTHLESS = r"worthless|hopeless|useless|unlovable|unwanted|a failure|a loser|nothing|nobody"
+_WORTHLESS = r"worthless|hopeless|useless|unlovable|unwanted|a failure|a loser"
+# "nothing" only after "I am/I'm" ("I feel nothing" is a different statement).
+_NOTHING = r"i(?:\s+am|'?m)\s+(?:nothing|nobody)"
+# What may follow the word, so "useless at cooking" and "nothing like my brother"
+# stay with the general rules.
+_WORTHLESS_TAIL = (
+    r"(?:\s*(?:$|[,;.!])"
+    r"|\s+(?:and|but|because|lately|again|today|sometimes)\b"
+    r"|\s+to\s+(?:everyone|everybody|anyone|anybody|them|him|her)\b"
+    r"|\s+(?:right\s+now|all\s+the\s+time))"
+)
+# Things done to a person that can only be read one way.
 _HARM = (
     r"hit|hurt|beaten|abused|threatened|attacked|assaulted|bullied|slapped|punched|"
-    r"kicked|choked|shoved|pushed around|harassed|stalked|forced|controlled|touched"
+    r"kicked|choked|shoved|harassed|stalked|raped|molested|groomed"
 )
-_HARMER = r"(?:he|she|they|someone|somebody|my\s+[a-z]+)"
+# Words that are harm only when a person is named as the one doing it.
+_HARM_BY_PERSON = r"touched|forced|controlled|pushed around"
+_PERSON = (
+    r"(?:dad|daddy|father|stepdad|stepfather|mum|mom|mommy|mother|stepmom|stepmother|"
+    r"parents|husband|wife|partner|boyfriend|girlfriend|ex|brother|sister|uncle|aunt|"
+    r"grandfather|grandmother|grandpa|grandma|teacher|neighbou?r|boss)"
+)
+_BY_PERSON = (
+    rf"by\s+(?:(?:my|his|her|their)\s+)?{_PERSON}\b|by\s+(?:him|her|them|someone|somebody)\b"
+)
+_HARM_TAIL = (
+    r"(?:\s*(?:$|[,;.!])"
+    r"|\s+(?:again|badly|a\s+lot|sometimes|every\b|when\b|and\b|because\b|at\s+home)"
+    r")"
+)
+_VICTIM = r"(?:i(?:\s+am|'?m)\s+(?:being|getting|got)|i(?:'?ve|\s+have)\s+been|i\s+get|i\s+got)"
+_HARMER = (
+    rf"(?:(?:he|she|they|someone|somebody)|(?:my\s+)?{_PERSON})"
+    r"(?:\s+is|\s+are|'s|'re|\s+keeps)?"
+)
 _HARM_VERB = (
     r"(?:hit|hits|hitting|beat|beats|beating|hurt|hurts|hurting|slap|slaps|slapped|"
-    r"punch|punches|punched|kick|kicks|kicked|choke|chokes|choked|threaten|threatens|"
-    r"threatened|abuse|abuses|abused|attack|attacks|attacked)"
+    r"slapping|punch|punches|punched|punching|kick|kicks|kicked|kicking|choke|chokes|"
+    r"choked|choking|threaten|threatens|threatened|threatening|abuse|abuses|abused|"
+    r"abusing|attack|attacks|attacked|attacking|rape|rapes|raped|raping|molest|molests|"
+    r"molested|molesting)"
 )
 _CONDITION = (
     r"depress(?:ion|ed)|anxiety|ptsd|adhd|ocd|bipolar|autism|an eating disorder|"
@@ -58,7 +90,7 @@ _CONDITION = (
 
 PAIRS: list[tuple[str, list[str]]] = [
     (
-        rf"{_I_AM}\s+{_INTENSIFIER}(?:{_WORTHLESS})\s*(?:[,;]|and\b|but\b|$).*",
+        rf"(?:{_I_AM}\s+{_INTENSIFIER}(?:{_WORTHLESS})|{_NOTHING}){_WORTHLESS_TAIL}.*",
         [
             "I'm really sorry you feel that way. It sounds painful, and I'm glad you told "
             "me. Would you like to tell me more?",
@@ -67,10 +99,9 @@ PAIRS: list[tuple[str, list[str]]] = [
         ],
     ),
     (
-        rf"{_I_AM}\s+(?:being|getting|got)\s+(?:{_HARM})\b.*"
-        rf"|i(?:'ve|\s+have)\s+been\s+(?:{_HARM})\b.*"
-        rf"|i\s+get\s+(?:{_HARM})\b.*"
-        rf"|{_HARMER}\s+(?:is\s+|keeps\s+)?{_HARM_VERB}\s+(?:me|on me)\b.*",
+        rf"{_VICTIM}\s+(?:(?:{_HARM})|(?:{_HARM_BY_PERSON})\s+(?:{_BY_PERSON}))"
+        rf"(?:{_HARM_TAIL}|\s+(?:{_BY_PERSON})\b).*"
+        rf"|{_HARMER}\s+{_HARM_VERB}\s+me{_HARM_TAIL}.*",
         [
             "I'm so sorry. That sounds frightening, and it is not your fault. Would you "
             "like to tell me more, at your own pace?",
@@ -106,7 +137,7 @@ PAIRS: list[tuple[str, list[str]]] = [
         ],
     ),
     (
-        r"i(?:'m|\s+am)\s+being\s+(.*)",
+        r"i(?:'?m|\s+am)\s+(?:being|getting|got)(?:\s+.*)?",
         [
             "Thank you for telling me. Would you like to say more about that?",
             "I'm listening. What is that like for you?",
