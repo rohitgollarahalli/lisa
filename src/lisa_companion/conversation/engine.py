@@ -15,15 +15,20 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, final
 
+from lisa_companion.danger import needs_danger_reply
+from lisa_companion.helplines import danger_message
 from lisa_companion.safety import CRISIS_MESSAGE, MEDICATION_REPLY, is_crisis, unsafe_reply
 
 
 @dataclass(frozen=True)
 class Reply:
-    """A reply to one user message; ``crisis`` is True for the crisis message."""
+    """A reply to one user message; ``crisis`` is True for the crisis message. ``danger`` is
+    ``"hurt"`` or ``"harm"`` for the danger message (#80); the chat swaps in the helplines for
+    the person's country, the engine only knows the generic ones."""
 
     text: str
     crisis: bool = False
+    danger: str | None = None
 
 
 class EngineUnavailable(Exception):
@@ -47,6 +52,9 @@ class Engine(ABC):
         # Never reflect suicide or self-harm language back as a question.
         if is_crisis(message):
             return Reply(CRISIS_MESSAGE, crisis=True)
+        danger = needs_danger_reply(message)
+        if danger is not None:
+            return Reply(danger_message(danger), danger=danger)
         text = self._generate(message)
         # Screen what we are about to show as well: a language model can produce
         # text about self-harm that no input screen could predict.

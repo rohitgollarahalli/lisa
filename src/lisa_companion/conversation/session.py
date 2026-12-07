@@ -6,7 +6,13 @@ from collections.abc import Callable
 from pathlib import Path
 
 from lisa_companion.conversation.engine import Engine, Reply
-from lisa_companion.helplines import crisis_message, crisis_reminder
+from lisa_companion.danger import needs_danger_reply
+from lisa_companion.helplines import (
+    crisis_message,
+    crisis_reminder,
+    danger_message,
+    danger_reminder,
+)
 from lisa_companion.safety import DISCLAIMER, is_crisis
 from lisa_companion.storage import TRANSCRIPT_HEADER, TranscriptSaveError, save_transcript
 
@@ -89,6 +95,7 @@ def run(
     """
     transcript: list[str] = []
     crisis_seen = False
+    danger_seen: set[str] = set()
     crisis_text = crisis_message(country)
     reminder = crisis_reminder(country)
     show_hint = True
@@ -140,6 +147,9 @@ def run(
             try:
                 if needs_crisis_reply(message):
                     reply = Reply(crisis_text, crisis=True)
+                elif (danger := needs_danger_reply(message)) is not None:
+                    # Being hurt, or about to hurt someone (#80): other help, no self-harm text.
+                    reply = Reply("", danger=danger)
                 elif len(message) > MAX_MESSAGE_CHARS:
                     reply = Reply(TOO_LONG)
                 else:
@@ -158,6 +168,14 @@ def run(
                 text = reminder if crisis_seen else crisis_text
                 first_crisis = not crisis_seen
                 crisis_seen = True
+            if reply.danger:
+                # Full message once per kind, then a one-line reminder with the same numbers.
+                text = (
+                    danger_reminder(reply.danger, country)
+                    if reply.danger in danger_seen
+                    else danger_message(reply.danger, country)
+                )
+                danger_seen.add(reply.danger)
             write(text)
             if reply.crisis and first_crisis and on_crisis is not None:
                 pending = _run_hook(on_crisis, read, write)

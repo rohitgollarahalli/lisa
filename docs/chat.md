@@ -27,5 +27,7 @@ The screen is English first: besides English it only knows a short list of commo
 French, Dutch and Spanish, and misses many other ways of saying the same. A message in any
 other language gets no crisis check.
 
+If you say that someone is hurting you ("my husband hits me", "he raped me", "I'm scared of my stepdad") or that you are about to hurt someone ("I'm going to kill my husband"), Lisa answers with the right kind of help for your country (set with `--country`) and the emergency number, instead of an ordinary reply, and the chat carries on. It is a short list of English wordings, not everything: see the Safety section of the [README](../README.md#safety).
+
 - [Optional local language model](local-model.md)
 - [Research mode](research.md)

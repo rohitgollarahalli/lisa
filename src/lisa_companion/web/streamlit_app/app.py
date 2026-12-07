@@ -18,10 +18,13 @@ import streamlit as st
 from lisa_companion import remind, vault
 from lisa_companion.conversation.engine import Reply
 from lisa_companion.conversation.session import MAX_MESSAGE_CHARS, needs_crisis_reply
+from lisa_companion.danger import needs_danger_reply
 from lisa_companion.helplines import (
     COUNTRIES,
     crisis_message,
     crisis_reminder,
+    danger_message,
+    danger_reminder,
     helpline_lines,
     normalize_country,
 )
@@ -131,6 +134,7 @@ def _reset_chat() -> None:
     st.session_state.messages = []
     st.session_state.notices = []
     st.session_state.crisis_seen = False
+    st.session_state.danger_seen = set()
     st.session_state.done = False
 
 
@@ -161,6 +165,8 @@ def _answer(text: str, country: str) -> None:
     state.messages.append({"role": "user", "text": text, "crisis": False})
     if needs_crisis_reply(text):
         reply = Reply(crisis_message(country), crisis=True)
+    elif (danger := needs_danger_reply(text)) is not None:
+        reply = Reply("", danger=danger)
     else:
         with st.spinner("Thinking..."):
             reply = state.engine.respond(text)
@@ -170,6 +176,14 @@ def _answer(text: str, country: str) -> None:
         shown = crisis_reminder(country) if state.crisis_seen else crisis_message(country)
         state.crisis_seen = True
         state.crisis_ever = True  # not undone by Clear: the person has seen it
+    elif reply.danger:
+        seen = state.setdefault("danger_seen", set())
+        shown = (
+            danger_reminder(reply.danger, country)
+            if reply.danger in seen
+            else danger_message(reply.danger, country)
+        )
+        seen.add(reply.danger)
     state.messages.append({"role": "assistant", "text": shown, "crisis": reply.crisis})
 
 

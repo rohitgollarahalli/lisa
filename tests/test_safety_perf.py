@@ -4,6 +4,7 @@ import time
 
 import pytest
 
+from lisa_companion.danger import needs_danger_reply
 from lisa_companion.safety import is_crisis, unsafe_reply
 
 N = 50_000
@@ -121,7 +122,25 @@ def test_screens_finish_quickly(text):
     start = time.perf_counter()
     is_crisis(text)
     unsafe_reply(text)
-    assert time.perf_counter() - start < LIMIT_SECONDS * 2
+    needs_danger_reply(text)
+    assert time.perf_counter() - start < LIMIT_SECONDS * 3
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "my " + "dad " * 20_000 + "hits me",
+        "i am going to " + "just " * 20_000 + "kill my wife",
+        "scared of my " + "x" * 50_000,
+        "he " * 30_000,
+        "i was " + "so " * 30_000 + "raped",
+    ],
+    ids=["dad_run", "just_run", "scared_long_word", "he_run", "so_run"],
+)
+def test_danger_screen_finishes_quickly(text):
+    start = time.perf_counter()
+    needs_danger_reply(text)
+    assert time.perf_counter() - start < LIMIT_SECONDS
 
 
 @pytest.mark.parametrize("filler", [".", " ", "...", "!", "-", "*", "?", "\n", "​", ", "])

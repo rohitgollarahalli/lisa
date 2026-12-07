@@ -139,6 +139,14 @@ Exactly what is stored, the threat model and how to delete everything:
 - **Question 9 of the PHQ-9 overrides everything.** Any answer other than "Not at all"
   shows crisis resources and replaces the usual advice with "talk to someone today",
   whatever the total score.
+- **Being hurt, or about to hurt someone.** A second, smaller screen (`src/lisa_companion/danger.py`)
+  recognises a few plain statements such as "my husband hits me", "he raped me", "I'm scared
+  of my stepdad" or "I'm going to kill my husband". Lisa then shows a domestic-abuse or
+  sexual-violence line for your country, or for "about to hurt someone" the emergency number
+  and the directory, never the self-harm text; self-harm wording always wins if both match.
+  It only knows an explicit list of English wordings and does not cover everything. Canada and
+  India have no abuse line in Lisa yet, because no number could be checked on an official site;
+  there you get the emergency number and https://findahelpline.com.
 - **It errs towards false positives.** Showing help to someone who did not need it costs
   little; missing someone who did costs a lot. It also reads through spacing tricks and
   look-alike letters ("k i l l", "kіll"), but a determined misspelling can still get past it.
