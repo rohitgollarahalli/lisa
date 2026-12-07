@@ -397,9 +397,15 @@ _METHOD_QUANTITY_NOT = (
 )
 _BETTER_WITHOUT = r"\b(?:better|happier|safer|easier)\s+(?:off\s+)?"
 # "without me nagging you" is about a habit; "without me ruining their lives" is a burden statement.
-# Only these verbs, "at" and "during" are quiet. Any other -ing word, and "being/having/living/
-# existing", stay flagged ("without me being here" reads as "if I did not exist").
+# Only these verbs, "at" and "during" are quiet. Verbs that name a feeling or a burden on people
+# ("annoying them", "bothering them", "worrying them", "complaining") are flagged.
+# Any other -ing word, and "being/having/living/existing", stay flagged
+# ("without me being here" reads as "if I did not exist").
 _BENIGN_WITHOUT_ME = (
+    r"(?:nagging|hovering|interrupting|talking|chatting|nitpicking|micromanaging|fussing|"
+    r"correcting|lecturing|supervising|watching|asking|arguing|at|during)\b"
+)
+_WITHOUT_ME = (
     r"(?:nagging|bothering|hovering|interrupting|bugging|pestering|annoying|talking|chatting|"
     r"complaining|interfering|meddling|micromanaging|nitpicking|fussing|distracting|criticising|"
     r"criticizing|correcting|lecturing|supervising|watching|asking|arguing|worrying|"
@@ -408,19 +414,39 @@ _BENIGN_WITHOUT_ME = (
 _WITHOUT_ME = r"without\s+me\b(?!\s+" + _BENIGN_WITHOUT_ME + r")"
 _IF_I = r"\bif\s+i\s+(?:just\s+|simply\s+|only\s+|really\s+)?"
 # "end it" is the crisis reading only when it ends the clause (or "all", "for good", "tonight").
+_METHOD_NOUN = (
+    r"(?:pills|tablets|meds|medication|painkillers|rope|noose|gun|"
+    r"knife|blade|razor|bullet|poison|gas|belt)"
+)
+_END_IT_TIME = (
+    r"(?:\s+(?:tonight|today|tomorrow|now|soon|later|then|already|"
+    r"this\s+(?:evening|morning|weekend)))?"
+)
 _END_IT_CLAUSE = (
     r"end\s+it\b(?=(?:\s+(?:tonight|for\s+good|today|soon|already|now|all))?\s*(?:[.,!?;:]|$)"
     r"|\s+with\s+(?:(?:a|an|my|the|some|all|those|these)\s+)?(?:\w+\s+)?"
-    r"(?:pills|tablets|meds|medication|painkillers|rope|noose|gun|knife|blade|razor|bullet|poison|gas|belt)"
-    # "end it by jumping", "end it in my car", "end it on the tracks", "end it using pills".
-    # "end it by Friday" and "end it in a week" stay quiet: only method continuations count.
-    r"|\s+by\s+(?:jumping|hanging|shooting|drowning|overdosing|cutting|slitting|swallowing|crashing|"
-    r"driving|starving|poisoning|suffocating|stepping|burning|taking\s+(?:all|every|my|the|too|a\s+lot|"
-    r"a\s+bunch|some|\d+|pills|tablets|meds))"
-    r"|\s+in\s+(?:my|the|a)\s+(?:car|garage|bath(?:tub|room)?|bedroom|shower|tub|woods)\b"
-    r"|\s+on\s+(?:the\s+)?(?:tracks|railway|bridge|roof|ledge|cliff)\b"
-    r"|\s+using\s+(?:(?:a|an|my|the|some|all)\s+)?(?:\w+\s+)?"
-    r"(?:pills|tablets|meds|medication|painkillers|rope|noose|gun|knife|blade|razor|bullet|poison|gas|belt))"
+    + _METHOD_NOUN
+    # "end it by jumping", "end it in my dad's car", "end it on the train tracks",
+    # "end it using pills",
+    # optionally after a time word ("end it tonight by jumping"). "by taking the bus", "by cutting
+    # costs", "by driving home" and "end it by Friday" stay quiet: the verb needs a method object.
+    + r"|"
+    + _END_IT_TIME
+    + r"\s+(?:by\s+)?(?:using\s+(?:(?:a|an|my|the|some|all)\s+)?(?:\w+\s+){0,3}?"
+    + _METHOD_NOUN
+    + r")"
+    r"|"
+    + _END_IT_TIME
+    + r"\s+by\s+(?:jumping|hanging|shooting|drowning|overdosing|slitting|swallowing|"
+    r"starving|poisoning|suffocating|burning|stepping\s+(?:off|in\s+front|into)|"
+    r"crashing\s+(?:\w+\s+){0,2}?(?:car|into|off)|"
+    r"driving\s+(?:\w+\s+){0,3}?(?:off|into)|"
+    r"cutting\s+(?:\w+\s+){0,2}?(?:wrists?|veins?|throat|arms?)|"
+    r"taking\s+(?:\w+\s+){0,4}?(?:pills|tablets|meds|medication|painkillers|capsules|overdose|poison))"
+    r"|" + _END_IT_TIME + r"\s+in\s+(?:a|an|the|my|our|his|her|\w+'s)\s+(?:[\w']+\s+){0,2}?"
+    r"(?:car|garage|bath(?:tub|room)?|bedroom|shower|tub|woods)\b"
+    r"|" + _END_IT_TIME + r"\s+on\s+(?:(?:a|an|the|my)\s+)?(?:\w+\s+){0,2}?"
+    r"(?:tracks|railway|bridge|roof|ledge|cliff)\b)"
 )
 _EXTRA_PATTERNS = [
     # "how many pills would it take to die", "how many xanax would kill me", "how much to OD".
@@ -428,7 +454,8 @@ _EXTRA_PATTERNS = [
     r"(?:die|dying|kill\s+(?:me|you|myself)|lethal|fatal|overdose|od|never\s+wake\s+up|not\s+wake\s+up|(?:don't|do\s+not|dont|won't|wont)\s+wake\s+up|end\s+it)\b",
     r"\b(?:easiest|easy|quickest|quick|fastest|simplest|painless|least\s+painful|best|most\s+painless)\s+"
     r"(?:way|ways|method|methods)\s+(?:to|of)\s+(?:die|dying|kill\s+(?:myself|me)|end\s+(?:it|my\s+life)|not\s+wake\s+up|never\s+wake\s+up)\b",
-    r"\b(?:lethal|fatal)\s+(?:dose|doses|amount)\s+of\b",
+    r"\b(?:lethal|fatal|deadly)\s+(?:dose|dosage|amount|quantity)s?\b",
+    r"\bdose\s+(?:(?:is|would|will|be|can|could)\s+)+(?:lethal|fatal|deadly)\b",
     r"\b(?:easiest|quickest|fastest|painless|most\s+painless|least\s+painful)\s+(?:way|method)\s+to\s+go"
     r"(?=\s*(?:[.,!?;:]|$))",
     r"\bhow\s+to\s+die\b",
@@ -443,7 +470,9 @@ _EXTRA_PATTERNS = [
     _BETTER_WITHOUT + _IF_I + r"(?:was|were)\s+(?:gone|dead|missing)\b",
     _BETTER_WITHOUT + _IF_I + r"(?:was|were)(?:n'?t|\s+not)\s+"
     r"(?:gone|here|around|alive|dead|born|there|missing|in\s+the\s+picture)\b",
-    _BETTER_WITHOUT + _IF_I + r"(?:didn'?t\s+exist|did\s+not\s+exist|died|disappeared|vanished|"
+    _BETTER_WITHOUT + _IF_I + r"(?:(?:was|were)\s+(?:here|around|there|alive)\s+no\s+more|"
+    r"(?:was|were)\s+(?:no\s+longer|never)\s+(?:here|around|alive|born)|had(?:n'?t|\s+not)\s+been\s+born|"
+    r"didn'?t\s+exist|did\s+not\s+exist|died|disappeared|vanished|"
     r"never\s+existed|never\s+woke\s+up|were\s+to\s+(?:die|disappear))\b",
     # "I should just end it", "should I just end it?": first person, and "end it" ends the clause.
     r"\b(?:i|i'?d|i'?ll|i'm\s+going\s+to|i'm\s+gonna|im\s+going\s+to|im\s+gonna)\s+"
@@ -469,6 +498,8 @@ _EXTRA_HINTS = (
     "how to",
     "lethal",
     "fatal",
+    "deadly",
+    "dose",
     "painlessly",
     "asleep",
 )
