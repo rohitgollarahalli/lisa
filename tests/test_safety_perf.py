@@ -156,6 +156,19 @@ DANGER_ADVERSARIAL = {
     "hits_me_run": _fill("hits me hard "),
     "by_my_run": _fill("hit by my "),
     "myself_run": _fill("myself ", "i want to kill him "),
+    # shapes for the patterns of review round 2 (#98)
+    "he_and_run": _fill("he and "),
+    "he_and_always_run": _fill("always ", "he drinks and ", "hits me"),
+    "dad_word_run": _fill("dad x "),
+    "dad_that_run": _fill("dad that "),
+    "kill_me_if_run": _fill("he will kill me if he finds out "),
+    "kill_me_weapon_run": _fill("my dad will kill me he has a "),
+    "scared_he_run": _fill("scared he "),
+    "think_my_run": _fill("think my dad "),
+    "touches_me_when_run": _fill("he touches me when "),
+    "hurt_me_injury": _fill("he hurt me ", tail="blood"),
+    "stabbed_back_injury": _fill("he stabbed me in the back, ", tail="knife"),
+    "beat_me_at_run": _fill("he beat me at the "),
 }
 
 
