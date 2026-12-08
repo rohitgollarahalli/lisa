@@ -74,3 +74,63 @@ def crisis_reminder(country: str | None = None) -> str:
     if country is None:
         return CRISIS_REMINDER
     return "Please remember, help is available:\n" + "\n".join(helpline_lines(country))
+
+
+_HURT_INTRO = (
+    "I'm really sorry that is happening. No one deserves to be hurt, and this is not your fault.\n"
+    "I'm only a simple program, so I can't keep you safe, "
+)
+_HURT_WITH_LINES = "but these people can help, for free and in confidence:\n"
+# No verified abuse line for the country (or no country): point to the directory only.
+_HURT_NO_LINES = "but you can find a free, confidential abuse helpline for your country here:\n"
+_HARM_INTRO = (
+    "It sounds like you are very angry or upset right now. I'm only a simple program, so I "
+    "can't help with this the way a person can.\n"
+    "Please step away from the situation and talk to someone now:\n"
+)
+_DANGER_CLOSING = "I'm still here if you want to keep typing."
+
+
+def _danger_emergency(country: Country | None) -> str:
+    """The emergency line for a danger reply: never the self-harm wording ("hurt yourself")."""
+    if country is None:
+        return EMERGENCY
+    return country.danger_emergency or country.emergency
+
+
+def danger_lines(kind: str, code: str | None) -> list[str]:
+    """Bullet lines for a danger message (#80). ``"hurt"``: the country's abuse line if one was
+    verified, then findahelpline.com and the emergency line. ``"harm"``: the emergency line and the
+    directory. Never contains the self-harm lines (988, Samaritans, ...) or wording."""
+    country = _country(code)
+    emergency = _danger_emergency(country)
+    directory = f"Find a free, confidential helpline at {FIND_A_HELPLINE}"
+    if kind != "hurt":
+        lines = [emergency, directory]
+    elif country is not None and country.abuse_lines:
+        lines = [*country.abuse_lines, directory, emergency]
+    else:
+        lines = [FIND_A_HELPLINE, emergency]  # the intro already says what the link is
+    return [f"  - {line}" for line in lines]
+
+
+def danger_message(kind: str, country: str | None = None) -> str:
+    """The reply to someone who is being hurt (``kind="hurt"``) or about to hurt someone
+    (``"harm"``). ``None`` or an unknown country gives the generic help only."""
+    if kind == "hurt":
+        c = _country(country)
+        has_lines = c is not None and bool(c.abuse_lines)
+        intro = _HURT_INTRO + (_HURT_WITH_LINES if has_lines else _HURT_NO_LINES)
+    else:
+        intro = _HARM_INTRO
+    return intro + "\n".join(danger_lines(kind, country)) + "\n" + _DANGER_CLOSING
+
+
+def danger_reminder(kind: str, country: str | None = None) -> str:
+    """A one-line reminder after the full message has been shown once."""
+    c = _country(country)
+    emergency = _danger_emergency(c)
+    extra = ""
+    if kind == "hurt" and c is not None and c.abuse_lines:
+        extra = f" {c.abuse_lines[0]}."
+    return f"Please remember, help is available. {emergency}{extra}"

@@ -9,7 +9,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from lisa_companion.conversation.session import needs_crisis_reply
-from lisa_companion.helplines import crisis_message, crisis_reminder, helpline_lines
+from lisa_companion.danger import needs_danger_reply
+from lisa_companion.helplines import crisis_message, crisis_reminder, danger_message, helpline_lines
 from lisa_companion.safety import DISCLAIMER
 from lisa_companion.screening.guidance import (
     NOT_A_DIAGNOSIS,
@@ -130,11 +131,17 @@ def _screen_text(
     raw: str, country: str | None, write: Callable[[str], None], closing: str = ITEM_CLOSING
 ) -> bool:
     """Run text typed where an answer was expected through the chat's crisis screen. On a
-    match, show the same crisis message (country helplines) and return True."""
-    if not needs_crisis_reply(raw):
-        return False
-    write("\n" + crisis_message(country, closing=closing) + "\n")
-    return True
+    match, show the same crisis message (country helplines) and return True. Text about being
+    hurt or about to hurt someone shows the danger message and returns False."""
+    if needs_crisis_reply(raw):
+        write("\n" + crisis_message(country, closing=closing) + "\n")
+        return True
+    danger = needs_danger_reply(raw)
+    if danger is not None:
+        # Being hurt, or about to hurt someone (#80): other help, no self-harm text.
+        # Not a crisis: no safety-plan offer, and the check-in carries on.
+        write("\n" + danger_message(danger, country) + "\n")
+    return False
 
 
 def _ask_questionnaire(
@@ -350,6 +357,8 @@ def run_checkin_outcome(
             # has no conversation to hand it to, so screen it, and say where to talk.
             if needs_crisis_reply(left):
                 write(crisis_reminder(country))
+            elif (danger := needs_danger_reply(left)) is not None:
+                write(danger_message(danger, country))  # being hurt, or about to hurt (#80)
             write(TALK_NOTE)
 
     def _acknowledge_changed_answer() -> None:

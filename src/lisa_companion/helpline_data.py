@@ -8,6 +8,12 @@ README.md and docs/ are checked by tests/test_helplines.py.
 Every number below must be checked against the service's own site (or a government health
 site) on the date given, and the page must be listed in ``sources``. Do not add a number that
 was not verified. Hours are stated only when that page states them.
+
+Abuse lines (``abuse_lines``) were verified on 2026-12-07. Not included because no number could be
+checked on an official site that day: Canada and India (no single national line found), and
+the RAINN site itself (rainn.org refused automated reads; the US sexual-assault number was
+checked on the US government page womenshealth.gov instead). Canada and India show only the
+emergency line and findahelpline.com.
 """
 
 from __future__ import annotations
@@ -24,6 +30,14 @@ class Country:
     lines: tuple[str, ...]
     emergency: str  # shown instead of the generic emergency line when verified
     sources: tuple[str, ...]
+    # Domestic-abuse / sexual-violence lines shown when someone says they are being hurt (#80).
+    # Same rule as ``lines``: verified on the page in ``abuse_sources``, hours only if stated.
+    # Empty when no number could be verified on an official site; Lisa then shows only the
+    # emergency line and findahelpline.com.
+    abuse_lines: tuple[str, ...] = ()
+    abuse_sources: tuple[str, ...] = ()
+    # Emergency line for danger replies when ``emergency`` talks about self-harm (GB).
+    danger_emergency: str = ""
 
 
 COUNTRIES: dict[str, Country] = {
@@ -41,6 +55,15 @@ COUNTRIES: dict[str, Country] = {
             "https://www.samhsa.gov/mental-health/988/key-messages",
             "https://www.nimh.nih.gov/health/publications/depression",
             "https://www.crisistextline.org/",
+        ),
+        abuse_lines=(
+            "National Domestic Violence Hotline: call 1-800-799-7233 or text START to 88788 "
+            "(free, 24/7)",
+            "National Sexual Assault Hotline: call 800-656-4673 (24/7)",
+        ),
+        abuse_sources=(
+            "https://www.thehotline.org/",
+            "https://www.womenshealth.gov/relationships-and-safety/get-help",
         ),
     ),
     # verified 2026-12-05
@@ -70,6 +93,9 @@ COUNTRIES: dict[str, Country] = {
             "https://giveusashout.org/",
             "https://www.nhs.uk/nhs-services/urgent-and-emergency-care-services/when-to-use-111/",
         ),
+        abuse_lines=("National Domestic Abuse Helpline: call 0808 2000 247 (free, 24 hours)",),
+        abuse_sources=("https://www.nationaldahelpline.org.uk/",),
+        danger_emergency="If you are in immediate danger, call 999.",
     ),
     # verified 2026-12-05
     "IE": Country(
@@ -84,6 +110,8 @@ COUNTRIES: dict[str, Country] = {
             "https://www.samaritans.org/how-we-can-help/contact-samaritan/",
             "https://www.textaboutit.ie/",
         ),
+        abuse_lines=("Women's Aid national freephone helpline: call 1800 341 900 (24/7)",),
+        abuse_sources=("https://www.womensaid.ie/",),
     ),
     # verified 2026-12-05
     "AU": Country(
@@ -92,6 +120,10 @@ COUNTRIES: dict[str, Country] = {
         ("Lifeline: call 13 11 14, or text 0477 13 11 14 (24/7)",),
         "If your life is in danger, call 000.",
         ("https://www.lifeline.org.au/",),
+        abuse_lines=(
+            "1800RESPECT (domestic, family and sexual violence): call 1800 737 732 (free, 24/7)",
+        ),
+        abuse_sources=("https://www.1800respect.org.au/",),
     ),
     # verified 2026-12-05 (partial: the official site could not be fetched; the number is
     # consistently cited by government sources)
@@ -113,6 +145,8 @@ COUNTRIES: dict[str, Country] = {
         ),
         "If someone is in immediate danger, call 111.",
         ("https://1737.org.nz/", "https://www.lifeline.org.nz/"),
+        abuse_lines=("Women's Refuge crisis line: call 0800 733 843 (0800 REFUGE), 24 hours",),
+        abuse_sources=("https://womensrefuge.org.nz/",),
     ),
     # verified 2026-12-06 on the pages in `sources`
     "DE": Country(
@@ -124,6 +158,11 @@ COUNTRIES: dict[str, Country] = {
         ),
         EMERGENCY,
         ("https://www.telefonseelsorge.de/",),
+        abuse_lines=(
+            "Hilfetelefon Gewalt gegen Frauen (violence against women): call 116 016 "
+            "(free, round the clock)",
+        ),
+        abuse_sources=("https://www.hilfetelefon.de/",),
     ),
     # verified 2026-12-06 on the pages in `sources`
     "FR": Country(
@@ -132,6 +171,10 @@ COUNTRIES: dict[str, Country] = {
         ("Call 3114 (national suicide prevention number, free, 24/7)",),
         EMERGENCY,
         ("https://3114.fr/",),
+        abuse_lines=(
+            "Violences Femmes Info: call 3919 (violence against women, free, anonymous, 24/7)",
+        ),
+        abuse_sources=("https://www.service-public.gouv.fr/particuliers/vosdroits/F12544",),
     ),
     # verified 2026-12-06 on the pages in `sources`
     "NL": Country(
@@ -140,5 +183,9 @@ COUNTRIES: dict[str, Country] = {
         ("113 Suicide Prevention: call 113 (free), or chat anonymously at https://www.113.nl",),
         EMERGENCY,
         ("https://www.113.nl/",),
+        abuse_lines=(
+            "Veilig Thuis (domestic violence and abuse): call 0800-2000 (free, anonymous, 24/7)",
+        ),
+        abuse_sources=("https://www.veiligthuis.nl/",),
     ),
 }

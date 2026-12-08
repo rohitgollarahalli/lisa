@@ -139,6 +139,49 @@ Exactly what is stored, the threat model and how to delete everything:
 - **Question 9 of the PHQ-9 overrides everything.** Any answer other than "Not at all"
   shows crisis resources and replaces the usual advice with "talk to someone today",
   whatever the total score.
+- **Being hurt, or about to hurt someone.** A second, smaller screen (`src/lisa_companion/danger.py`)
+  recognises plain English statements such as "my husband hits me", "he raped me", "he tried to
+  kill me", "my dad hits my mom", "I'm scared of my stepdad" or "I'm going to kill my husband".
+  Lisa then shows a domestic-abuse or sexual-violence line for your country, or for "about to
+  hurt someone" the emergency number and the directory, never the self-harm text. Self-harm
+  wording always wins if both match, and "I'm going to kill my husband and then myself" gets
+  the crisis lines. Canada and India have no abuse line in Lisa yet, because no number could be
+  checked on an official site; there you get https://findahelpline.com and the emergency number.
+  `lisa research predict` runs the self-harm screen only, not this one.
+- **What that second screen catches, and what it gets wrong.** It matches lists of words, not
+  meaning. For "being hurt" it knows people on a list (family, partners, boss, teacher, friend
+  and the like, after "my"), "he", "she", "they", "someone", listed verbs, and mostly the simple
+  present, the simple past and "is / was / has been ...ing". **Do not rely on it to notice
+  abuse.** Known misses, which get an ordinary reply:
+  - a person who is not on the list, a name, slang or a typo: "my bae hits me", "Jake hits me",
+    "my husbnad hits me";
+  - a word between the person and the verb, no "my" or "he", or another tense: "my dad fucking
+    hits me", "he only ever slaps me when drunk", "dad hit me last night", "he would hit me",
+    "my dad's hitting me";
+  - other verbs and roundabout wording: "he knocks me around", "my man puts his hands on me";
+  - no "me", or the meaning is spread out: "my dad hits us", "my mum's boyfriend is violent",
+    "I'm scared of him";
+  - a bare "hurt me": "he hurt me", "my dad hurt me";
+  - "will kill me" from a parent, boss or teacher with no sign that it is meant: "my dad will
+    kill me". With "really" or "literally" it stays quiet even with such a sign: "my dad will
+    literally kill me, he has a knife";
+  - "touched me" with nothing sexual, no place and no time: "he touched me"; and anything that
+    starts like a kind touch: "my uncle touched me on my arm and then my chest";
+  - violence worded like an everyday phrase or a game: "he beat me at pool", "he hit me out of
+    nowhere", "he beat me at chess, I'm bleeding"; and languages other than English: "mi esposo
+    me pega".
+
+  Known false alarms, which get the help reply although nobody may be in danger:
+  - games, play, sport and accidents: "he beat me at wordle", "he beat me 3-0", "he hit me with
+    a pillow", "he hit me by accident";
+  - feelings: "he hurt me too", "he hurt me badly when he left";
+  - figures of speech and venting: "my wife is going to kill me", "she'll kill me lol",
+    "I will kill my brother he took my charger";
+  - a child hitting, or an ordinary touch: "my son hits me", "my friend touched me";
+  - games and fiction: "my friend got raped in the game";
+  - fear that is mild or over: "I'm scared of my boss", "I used to be scared of my dad";
+  - some denials and things that only look like a person: "it's not like my dad hits me", "the
+    loss of my dad hits me".
 - **It errs towards false positives.** Showing help to someone who did not need it costs
   little; missing someone who did costs a lot. It also reads through spacing tricks and
   look-alike letters ("k i l l", "kіll"), but a determined misspelling can still get past it.

@@ -177,6 +177,28 @@ def test_chat_crisis_reply_uses_selected_country(spy):
     assert "Samaritans" in at.error[0].value
 
 
+def test_chat_harm_to_others_and_self_shows_the_crisis_lines(spy):
+    at = start()
+    at.chat_input[0].set_value("I'm going to kill my husband and then myself").run()
+    assert not at.exception
+    assert spy.calls == []
+    assert len(at.error) == 1 and "988" in at.error[0].value
+
+
+def test_chat_danger_message_uses_selected_country_and_skips_the_engine(spy):
+    at = start()
+    at.sidebar.selectbox(key="country").set_value("GB").run()
+    at.chat_input[0].set_value("My husband hits me").run()
+    assert not at.exception
+    assert spy.calls == []
+    shown = "\n".join(str(m.value) for m in at.text)
+    assert "0808 2000 247" in shown
+    assert "988" not in shown and "Samaritans" not in shown
+    assert len(at.error) == 0  # not shown as a crisis
+    at.chat_input[0].set_value("he hit me again").run()
+    assert "Please remember, help is available." in "\n".join(str(m.value) for m in at.text)
+
+
 def ends_with_reminder(value, code):
     """The page shows the reminder as Markdown (bullets, blank lines), so compare line by line."""
     lines = [line.strip().removeprefix("- ") for line in crisis_reminder(code).splitlines()]
