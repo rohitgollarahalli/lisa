@@ -949,6 +949,28 @@ _SPLIT_WORD_PREFIXES = frozenset(w[:i] for w in _SPLIT_WORDS for i in range(1, l
 # keeps a long run of letters from being read again from every letter in it.
 _SPLIT_TOKEN_RE = re.compile(r"(?<![a-z])[a-z]+(?:[.\-_*][a-z]+)+")
 _SEPARATOR_SPLIT_RE = re.compile(r"([.\-_*])")
+# Single letters that may follow a listed word spelled out letter by letter: "d.i.e.i mean it",
+# "d.i.e.a.s.a.p". Any other letters make it a longer word ("d-i-e-t"), which is left alone.
+_SPELLED_TAILS = frozenset(["i", "u", "asap", "now", "bye"])
+_MAX_SPELLED_TAIL = max(map(len, _SPELLED_TAILS))
+
+
+def _inside_spelled_word(parts: list[str], first: int, last: int) -> bool:
+    """True if groups ``first`` to ``last`` are only a piece of a run of single letters.
+
+    "d-i-e-t" spells "diet" and "s-t-u-d-i-e-s" spells "studies": the "die" in them is not a
+    word. Linear: at most ``_MAX_SPELLED_TAIL`` + 1 groups after ``last`` are read.
+    """
+    if len(parts[first]) == 1 and first >= 2 and len(parts[first - 2]) == 1:
+        return True
+    if len(parts[last]) > 1:
+        return False
+    tail = ""
+    k = last + 2
+    while k < len(parts) and len(parts[k]) == 1 and len(tail) <= _MAX_SPELLED_TAIL:
+        tail += parts[k]
+        k += 2
+    return bool(tail) and tail not in _SPELLED_TAILS
 
 
 def _repair_split_token(match: re.Match[str]) -> str:
@@ -964,6 +986,8 @@ def _repair_split_token(match: re.Match[str]) -> str:
         while word in _SPLIT_WORD_PREFIXES and j + 2 < len(parts):
             j += 2
             word += parts[j]
+            if _inside_spelled_word(parts, i, j):
+                continue
             if word in _SPLIT_WORDS:
                 end = j
         out.append("".join(parts[i : end + 1 : 2]))
@@ -977,6 +1001,7 @@ def _repair_split_words(text: str) -> str:
     """Rejoin listed words only; everything else stays as typed.
 
     "kil.l myself.goodbye" -> "kill myself.goodbye", "d.i.e.i mean it" -> "die.i mean it".
+    A longer word spelled out letter by letter is not cut up: "d-i-e-t" stays as typed.
     "p.s.i won't" is left alone: the "i" is a word, not the end of the abbreviation.
     """
     return _SPLIT_TOKEN_RE.sub(_repair_split_token, text)

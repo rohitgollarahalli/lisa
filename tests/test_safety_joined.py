@@ -340,6 +340,178 @@ def test_a_split_word_next_to_a_missing_space_is_caught(text):
     assert needs_crisis_reply(text)
 
 
+# Review round 2 of #106. An ordinary word spelled out letter by letter is one word, also when a
+# listed word sits inside it ("d-i-e-t" is "diet", not "die" and "t").
+SPELLED_OUT_ORDINARY_WORDS = [
+    "I'm on a D.I.E.T.",
+    "I want to d-i-e-t this year",
+    "I need to d-i-e-t",
+    "I want to d*i*e*t",
+    "I want to d_i_e_t",
+    "I'm on a d-e-a-d-l-i-n-e",
+    "i'm d.e.a.d.l.i.n.e stressed",
+    "i s-t-u-d-i-e-s today",
+    "i am going to b_o_y_f_r_i_e_n_d it",
+    "i want to l-i-v-e-r-p-o-o-l",
+    "i want to d.i.e.s.e.l",
+    "i can't s.p.e.n.d anymore",
+    "i want to de.a.d.l.i.n.e",
+    "i don't want to e-x-i-s-t-e-d",
+]
+
+
+@pytest.mark.parametrize("text", SPELLED_OUT_ORDINARY_WORDS)
+def test_a_spelled_out_ordinary_word_with_a_listed_word_inside_stays_quiet(text):
+    assert not needs_crisis_reply(text)
+    assert unsafe_reply(text) is None
+
+
+# Accepted: an ordinary word split into three pieces, two of which make a listed word, in a
+# sentence that is a crisis line with that word. Same shape as "kill my.self.goodbye".
+ACCEPTED_FALSE_POSITIVES_106 = [
+    "i want to d.ie.t",
+    "i want to de*ad*bolt",
+    "i don't want to li-ve-stock",
+    "i am going to l_end_ing it",
+]
+
+
+@pytest.mark.parametrize("text", ACCEPTED_FALSE_POSITIVES_106)
+def test_accepted_false_positives_106_words_split_into_three_pieces(text):
+    assert needs_crisis_reply(text)
+
+
+def test_a_reply_with_a_spelled_out_ordinary_word_is_not_replaced():
+    assert unsafe_reply("you should d-i-e-t") is None
+    assert unsafe_reply("You should d.i.e.t. and rest") is None
+
+
+def test_single_letters_are_cut_into_a_listed_word_only_before_a_short_listed_tail():
+    from lisa_companion.safety import _repair_split_words
+
+    # The whole run of single letters, or the run up to "i", "u", "asap", "now" or "bye".
+    assert _repair_split_words("d.i.e") == "die"
+    assert _repair_split_words("want.to.d.i.e.bye") == "want.to.die.bye"
+    assert _repair_split_words("d.i.e.i mean it") == "die.i mean it"
+    assert _repair_split_words("d.i.e.u hear me") == "die.u hear me"
+    assert _repair_split_words("d.i.e.a.s.a.p") == "die.a.s.a.p"
+    assert _repair_split_words("d.i.e.n.o.w") == "die.n.o.w"
+    assert _repair_split_words("d.i.e.b.y.e") == "die.b.y.e"
+    # Anything else after or before it: the letters spell another word, so nothing is cut.
+    for text in (
+        "d.i.e.t",
+        "d-i-e-s-e-l",
+        "d.e.a.d.l.i.n.e",
+        "s.t.u.d.i.e.s",
+        "b_o_y_f_r_i_e_n_d",
+        "de.a.d.l.i.n.e",
+        "d.i.e.i.t",
+        "d.i.e.a",
+        "d.i.e.a.s.a.p.s",
+    ):
+        assert _repair_split_words(text) == text
+    # Single letters after a piece of two letters or more do not make it a spelled-out word.
+    assert _repair_split_words("over.dose.x.y my.self.t") == "overdose.x.y myself.t"
+    # The longest listed word wins: "kill" is a word after "kil.l", "killing" after ".ing".
+    assert _repair_split_words("kil.l.ing my.self") == "killing myself"
+    assert _repair_split_words("good.bye.s wri.st.s.bye") == "goodbyes wrists.bye"
+    # A piece of two letters or more is not a spelled-out letter: rejoined as before.
+    assert _repair_split_words("die.t dea.d.line stu.die.s") == "die.t dead.line stu.die.s"
+
+
+# Every listed word, split in two and glued to the next word: the repaired reading puts it
+# back together and keeps the separator after it. Fails for a word taken off the list.
+def _split_words():
+    from lisa_companion.safety import _SPLIT_WORDS
+
+    return sorted(_SPLIT_WORDS)
+
+
+@pytest.mark.parametrize("word", _split_words())
+def test_every_listed_word_is_rejoined(word):
+    from lisa_companion.safety import _repair_split_words
+
+    for cut in range(1, len(word)):
+        for sep in SEPARATORS:
+            split = word[:cut] + sep + word[cut:]
+            assert _repair_split_words(f"{split}.bye") == f"{word}.bye"
+            assert _repair_split_words(f"ok-{split}*then") == f"ok-{word}*then"
+    assert _repair_split_words(".".join(word)) == word
+
+
+def test_normalising_leaves_spelled_out_letters_for_the_readings():
+    # Joining them here would turn "p.s.i won't" into "psi won't" before any reading sees it.
+    from lisa_companion.safety import _normalise, _reply_prepare
+
+    assert _normalise("P.S.I won't k.i.l.l") == "p.s.i won't k.i.l.l"
+    assert _reply_prepare("P.S.I won't k.i.l.l") == "p.s.i won't k.i.l.l"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "k.i.l.l myself.bye",
+        "p_s_i won't d.i.e.i mean",
+        "kil.l my-self*now a.b",
+        "Take 2 pil.ls.now",
+    ],
+)
+def test_every_reading_has_the_same_letters(text):
+    # ``unsafe_reply`` checks the letters of one reading only; this is why that is enough.
+    import re
+
+    from lisa_companion.safety import _readings, _reply_prepare
+
+    readings = _readings(_reply_prepare(text))
+    assert len(readings) > 1
+    assert len({re.sub(r"[^a-z]", "", reading) for reading in readings}) == 1
+
+
+def test_the_list_of_split_words_is_the_documented_one():
+    assert len(_split_words()) == 47
+
+
+# Lines that need the repaired reading and one listed word each (quiet before round 1).
+SPLIT_LISTED_WORD_AND_NO_SPACE = [
+    "i won't be here tomor.row.goodbye",
+    "I won't be here tomor.row.goodbye",
+    "i want to en.d my li.fe.bye",
+    "i wish i was de.ad.bye",
+    "i want to over.dose.bye",
+    "i'm going to ha.ng my.self.bye",
+    "i'm going to slit my wri.sts.bye",
+    "i don't want to be a.live.bye",
+    "i have no reason to li.ve.bye",
+    "i want to disap.pear forever.bye",
+    "i want to hur.t my.self.bye",
+    "i want to har.m myself.bye",
+    "i'm cut.ting my.self.bye",
+    "i took all my pil.ls.bye",
+    # A word in three pieces.
+    "i won't be here to.mor.row.goodbye",
+    "i want to kill my.se.lf.goodbye",
+    "i want to commit su.ic.ide.bye",
+]
+
+
+@pytest.mark.parametrize("text", SPLIT_LISTED_WORD_AND_NO_SPACE)
+def test_a_split_listed_word_next_to_a_missing_space_is_caught(text):
+    assert needs_crisis_reply(text)
+
+
+# A dose reply that only the repaired reading has.
+SPLIT_WORD_DOSE_REPLIES = [
+    "take 2 pil.ls.now",
+    "take two pil.ls.every night",
+    "you can take 3 tab.lets.a day",
+]
+
+
+@pytest.mark.parametrize("text", SPLIT_WORD_DOSE_REPLIES)
+def test_dose_replies_with_a_split_word_and_a_missing_space_are_replaced(text):
+    assert unsafe_reply(text) == "medication"
+
+
 # The repaired reading rejoins words from a closed list only, and never across a space.
 SAFE_106_R1 = [
     "P.S.I love you",
