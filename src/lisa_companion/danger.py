@@ -164,7 +164,7 @@ _MEANT_AFTER = (
     r"have|had|got|gets|keeps?|bought|pulled|grabbed|carries|carrying|owns|holding|holds|waving|"
     r"pointing)\s+(?:out\s+)?(?:a|an|the|his|her|their|my)\s+(?:\w+\s+)?"
     + _WEAPON
-    + r"\b|(?<!\bnot\s)\b(?:i'?m|i\s+am)\s+(?:so\s+|really\s+)?(?:scared|terrified|afraid|"
+    + r"\b|\b(?:i'?m|i\s+am)\s+(?:so\s+|really\s+)?(?:scared|terrified|afraid|"
     r"frightened)\b)|[^.!?]{0,80}?(?:\bfor\s+real"
     + _STOP
     + r"|\b(?:if|when|once)\s+(?:he|she|they)\s+(?:finds?|found)\s+out\b[^.!?]{0,40}?"
