@@ -169,6 +169,17 @@ DANGER_ADVERSARIAL = {
     "hurt_me_injury": _fill("he hurt me ", tail="blood"),
     "stabbed_back_injury": _fill("he stabbed me in the back, ", tail="knife"),
     "beat_me_at_run": _fill("he beat me at the "),
+    # shapes for "will literally kill me" and the weapon wordings (#109)
+    "really_run": _fill("really ", "my dad will "),
+    "dad_really_run": _fill("my dad really "),
+    "dad_is_really_run": _fill("my dad is really "),
+    "will_really_kill_run": _fill("my dad will really really kill me "),
+    "going_to_literally_run": _fill("my dad is literally going to literally "),
+    "think_dad_really_run": _fill("think my dad really will really "),
+    "scared_he_really_run": _fill("scared he really will really "),
+    "kill_me_showed_run": _fill("my dad will literally kill me he showed me a "),
+    "kill_me_there_is_run": _fill("my dad will really kill me there is a "),
+    "kill_me_pointed_run": _fill("he pointed the ", "my dad will literally kill me "),
 }
 
 

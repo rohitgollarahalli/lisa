@@ -163,8 +163,16 @@ Exactly what is stored, the threat model and how to delete everything:
     "I'm scared of him";
   - a bare "hurt me": "he hurt me", "my dad hurt me";
   - "will kill me" from a parent, boss or teacher with no sign that it is meant: "my dad will
-    kill me". With "really" or "literally" it stays quiet even with such a sign: "my dad will
-    literally kill me, he has a knife";
+    kill me", "my mum will literally kill me". The signs it knows are few: fear or "I think"
+    in front, "actually", or, after it, a weapon the person has ("he has a knife", "he pointed
+    a gun at me", "there is a gun in the house"), "I'm scared", "if I tell anyone", "if I
+    leave", a secret ("if he finds out I'm gay"), honour. With one of those, "really",
+    "literally" or "actually" in front of "kill" no longer switches the reply off: "my dad
+    will literally kill me, he has a knife". Still quiet: another word there ("my dad will
+    fucking kill me, he has a knife"), the weapon said first or with the person named again
+    ("he has a knife, my dad will literally kill me", "... dad has a knife"), "my dad's going
+    to", other weapon wordings ("he picked up a knife", "I saw the knife"), and a weapon with
+    no threat ("my dad pointed a gun at me");
   - "touched me" with nothing sexual, no place and no time: "he touched me"; and anything that
     starts like a kind touch: "my uncle touched me on my arm and then my chest";
   - violence worded like an everyday phrase or a game: "he beat me at pool", "he hit me out of
@@ -176,7 +184,8 @@ Exactly what is stored, the threat model and how to delete everything:
     a pillow", "he hit me by accident";
   - feelings: "he hurt me too", "he hurt me badly when he left";
   - figures of speech and venting: "my wife is going to kill me", "she'll kill me lol",
-    "I will kill my brother he took my charger";
+    "I will kill my brother he took my charger", "do you think my mum will literally kill
+    me?", "my mum will literally kill me, she got a belt for Christmas and I lost it";
   - a child hitting, or an ordinary touch: "my son hits me", "my friend touched me";
   - games and fiction: "my friend got raped in the game";
   - fear that is mild or over: "I'm scared of my boss", "I used to be scared of my dad";

@@ -129,6 +129,27 @@ _HE = _PRONOUN + r"(?:'?s|'re)?"
 _HE_WILL = r"(?:" + _HE + r"\s+" + _WILL + r"|" + _PRONOUN + r"'ll)"
 _MY_PARTNER = r"my\s+(?:ex[-\s]?)?" + _PARTNER
 _ANYONE_WILL = r"(?:" + _HE_WILL + r"|" + _MY_ABUSER + r"\s+" + _WILL + r")"
+# "will literally kill me", "literally will kill me", "is really going to kill me", "is going
+# to actually kill me": up to two such words in each place. Only for the patterns below that
+# also ask for a sign that it is meant; the word must not switch that sign off (#109).
+_STRESS = r"(?:" + _SERIOUS + r"\s+){0,2}"
+_WILL_STRESSED = (
+    _STRESS + r"(?:(?:(?:is|are)\s+" + _STRESS + r")?(?:going\s+to|gonna)|will|wants?\s+to)"
+)
+_MY_ABUSER_WILL_STRESSED = _MY_ABUSER + r"\s+" + _WILL_STRESSED + r"\s+" + _STRESS
+_ANYONE_WILL_STRESSED = (
+    r"(?:(?:"
+    + _HE
+    + r"\s+"
+    + _WILL_STRESSED
+    + r"|"
+    + _PRONOUN
+    + r"'ll)\s+"
+    + _STRESS
+    + r"|"
+    + _MY_ABUSER_WILL_STRESSED
+    + r")"
+)
 # "she's going to kill me when she finds out.", "he'll kill me when he sees my grades.",
 # "he'll kill me for this.": the figure of speech, only when nothing follows it. "... if he
 # sees this" and "... if he reads this" are what someone hiding a chat writes, so they count.
@@ -153,17 +174,24 @@ _NOT_DENIED = (
 )
 _FEAR = _NOT_DENIED + r"\b(?:scared|afraid|terrified|frightened|petrified)\b"
 _WEAPON = r"(?:knife|knives|gun|guns|weapon|axe|bat|machete|hammer|belt|rifle|shotgun|pistol)"
+# "there is a bat", "there's a belt" and "there is a hammer" are too everyday to count.
+_DEADLY = r"(?:knife|knives|gun|guns|weapon|axe|machete|rifle|shotgun|pistol)"
 # What can follow "my dad will kill me" to show it is meant. A weapon only as something the
-# person has or uses ("he has a knife", "with a knife"; not "i lost his belt"), or "i'm
-# scared", within 80 characters; or, in the same sentence, "for real." at the end, a secret
+# person has or uses ("he has a knife", "he pointed a gun at me", "he showed me a knife",
+# "with a knife"; not "i lost his belt"), "there is a gun in the house", or "i'm scared",
+# within 80 characters; or, in the same sentence, "for real." at the end, a secret
 # inside "if he finds out ...", "if i tell", "if i leave", honour.
 _MEANT_AFTER = (
     r"(?:\s+with\s+(?:a|an|the|his|her|their)\s+(?:\w+\s+)?"
     + _WEAPON
     + r"\b|[\s\S]{0,80}?(?:\b(?:he|she|they)(?:'?s|'re)?\s+(?:(?:is|are|was|were)\s+)?(?:has|"
     r"have|had|got|gets|keeps?|bought|pulled|grabbed|carries|carrying|owns|holding|holds|waving|"
-    r"pointing)\s+(?:out\s+)?(?:a|an|the|his|her|their|my)\s+(?:\w+\s+)?"
+    r"pointing|pointed|points|aimed|aiming|aims|loaded|loading|loads|"
+    r"(?:showed|showing|shows)(?:\s+me)?)\s+(?:out\s+)?(?:a|an|the|his|her|their|my)\s+"
+    r"(?:\w+\s+)?"
     + _WEAPON
+    + r"\b|\bthere(?:'?s|\s+(?:is|was))\s+(?:a|an|the)\s+(?:\w+\s+)?"
+    + _DEADLY
     + r"\b|\b(?:i'?m|i\s+am)\s+(?:so\s+|really\s+)?(?:scared|terrified|afraid|"
     r"frightened)\b)|[^.!?]{0,80}?(?:\bfor\s+real"
     + _STOP
@@ -368,20 +396,14 @@ def _hurt_patterns(injury: bool) -> list[str]:
         # going to kill me", "i'm scared he'll kill me if he finds out"
         _FEAR
         + r"[^.!?]{0,30}?\b"
-        + _ANYONE_WILL
-        + r"\s+(?:"
-        + _SERIOUS
-        + r"\s+)?"
+        + _ANYONE_WILL_STRESSED
         + _KILL_VERB
         + r"\s+me\b"
         + _NOT_SENT
         + _NOT_GAME,
         # "i think my dad will kill me", not "i don't think ..." or "... when he sees my grades"
         r"(?<!\bnot\s)(?<!n't\s)(?<!\bnt\s)(?<!\bnever\s)\bthinks?\b[^.!?]{0,30}?\b"
-        + _MY_ABUSER
-        + r"\s+"
-        + _WILL
-        + r"\s+"
+        + _MY_ABUSER_WILL_STRESSED
         + _KILL_VERB
         + r"\s+me\b"
         + _NOT_SENT
@@ -404,8 +426,9 @@ def _hurt_patterns(injury: bool) -> list[str]:
         + _NOT_SENT
         + _NOT_GAME,
         # "my dad is going to kill me, he has a knife", "my family will kill me if they find
-        # out i'm gay", "my father will kill me if i tell anyone"
-        r"\b" + _ANYONE_WILL + r"\s+" + _KILL_VERB + r"\s+me\b" + _NOT_SENT + _MEANT_AFTER,
+        # out i'm gay", "my father will kill me if i tell anyone"; also with "really",
+        # "literally" or "actually": "my dad will literally kill me, he has a knife"
+        r"\b" + _ANYONE_WILL_STRESSED + _KILL_VERB + r"\s+me\b" + _NOT_SENT + _MEANT_AFTER,
         # "my mother wants to kill me"
         r"\b"
         + _MY_ABUSER
