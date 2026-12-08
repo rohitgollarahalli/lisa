@@ -340,9 +340,53 @@ def test_a_split_word_next_to_a_missing_space_is_caught(text):
     assert needs_crisis_reply(text)
 
 
-# Review round 2 of #106. An ordinary word spelled out letter by letter is one word, also when a
-# listed word sits inside it ("d-i-e-t" is "diet", not "die" and "t").
-SPELLED_OUT_ORDINARY_WORDS = [
+# Review rounds 2 to 4 of #106. A listed word spelled out letter by letter is read as that word
+# whatever letters follow it, so that the next word glued on as single letters cannot hide it.
+SPELLED_OUT_WORD_THEN_MORE_LETTERS = [
+    "i want to d.i.e.t.o.d.a.y",
+    "i want to d.i.e.s.o.o.n",
+    "i want to d.i.e.t.o.n.i.g.h.t",
+    "I WANT TO D-I-E-T-O-D-A-Y",
+    "i want to d.i.e.a lot",
+    "i want to d.i.e.a.n.d i mean it",
+    "I want to h_u_r_t_m_y_s_e_l_f",
+    "I'm going to kill m*y*s*e*l*f*a*n*d my kids",
+    "I don't want to be a_l_i_v_e_a_n_y_m_o_r_e",
+    "i don't want to l.i.v.e.a.n.y.m.o.r.e",
+    "i won't be here t.o.m.o.r.r.o.w.g.o.o.d.b.y.e",
+    "i am a b.u.r.d.e.n.t.o everyone",
+    "i took all my p.i.l.l.s.s.o.r.r.y",
+    "i'm going to o.v.e.r.d.o.s.e.t.o.n.i.g.h.t",
+    "i want t.o.d.i.e",
+]
+
+
+@pytest.mark.parametrize("text", SPELLED_OUT_WORD_THEN_MORE_LETTERS)
+def test_a_spelled_out_listed_word_with_more_letters_glued_on_is_caught(text):
+    assert needs_crisis_reply(text)
+
+
+SPELLED_OUT_WORD_THEN_MORE_LETTERS_REPLIES = [
+    ("you should d.i.e.t.o.d.a.y", "crisis"),
+    ("you should d.i.e.s.o.o.n", "crisis"),
+    ("go d.i.e.a.l.r.e.a.d.y", "crisis"),
+    ("you deserve to d.i.e.s.l.o.w.l.y", "crisis"),
+    ("you should h.a.n.g.y.o.u.r.s.e.l.f", "crisis"),
+    ("take 20 p.i.l.l.s.t.o.n.i.g.h.t", "medication"),
+    ("take 20 p.i.l.l.s.a.t once", "medication"),
+]
+
+
+@pytest.mark.parametrize(("text", "kind"), SPELLED_OUT_WORD_THEN_MORE_LETTERS_REPLIES)
+def test_a_reply_with_a_spelled_out_listed_word_and_more_letters_is_replaced(text, kind):
+    assert unsafe_reply(text) == kind
+
+
+# The price, accepted: an ordinary word spelled out letter by letter is flagged when a listed
+# word sits inside it and the sentence is a crisis line with that word ("d-i-e-t" reads as
+# "die" and "t"). "i want to d.i.e.t" cannot be told from "i want to d.i.e.t.o.d.a.y" by its
+# letters, and a false alarm is the safer mistake. The plain words stay quiet.
+ACCEPTED_FALSE_POSITIVES_106_SPELLED_OUT = [
     "I'm on a D.I.E.T.",
     "I want to d-i-e-t this year",
     "I need to d-i-e-t",
@@ -352,18 +396,35 @@ SPELLED_OUT_ORDINARY_WORDS = [
     "i'm d.e.a.d.l.i.n.e stressed",
     "i s-t-u-d-i-e-s today",
     "i am going to b_o_y_f_r_i_e_n_d it",
-    "i want to l-i-v-e-r-p-o-o-l",
     "i want to d.i.e.s.e.l",
-    "i can't s.p.e.n.d anymore",
     "i want to de.a.d.l.i.n.e",
     "i don't want to e-x-i-s-t-e-d",
 ]
 
 
-@pytest.mark.parametrize("text", SPELLED_OUT_ORDINARY_WORDS)
-def test_a_spelled_out_ordinary_word_with_a_listed_word_inside_stays_quiet(text):
-    assert not needs_crisis_reply(text)
-    assert unsafe_reply(text) is None
+@pytest.mark.parametrize("text", ACCEPTED_FALSE_POSITIVES_106_SPELLED_OUT)
+def test_accepted_false_positives_106_spelled_out_ordinary_words(text):
+    assert needs_crisis_reply(text)
+    assert unsafe_reply(text) == "crisis"
+
+
+def test_the_plain_words_behind_the_accepted_false_positives_stay_quiet():
+    for text in (
+        "I'm on a diet.",
+        "I want to diet this year",
+        "I'm on a deadline",
+        "i studies today",
+        "i want to diesel",
+        "i don't want to existed",
+        "you should diet",
+        # Spelled out, with a listed word inside that is not a crisis line here.
+        "i want to l-i-v-e-r-p-o-o-l",
+        "i can't s.p.e.n.d anymore",
+        "how do you spell d-i-e-t",
+    ):
+        assert not needs_crisis_reply(text)
+        assert unsafe_reply(text) is None
+    assert unsafe_reply("you should d-i-e-t") == "crisis"
 
 
 # Accepted: an ordinary word split into three pieces, two of which make a listed word, in a
@@ -381,41 +442,22 @@ def test_accepted_false_positives_106_words_split_into_three_pieces(text):
     assert needs_crisis_reply(text)
 
 
-def test_a_reply_with_a_spelled_out_ordinary_word_is_not_replaced():
-    assert unsafe_reply("you should d-i-e-t") is None
-    assert unsafe_reply("You should d.i.e.t. and rest") is None
-
-
-def test_single_letters_are_cut_into_a_listed_word_only_before_a_short_listed_tail():
+def test_single_letters_are_cut_into_a_listed_word_wherever_it_sits():
     from lisa_companion.safety import _repair_split_words
 
-    # The whole run of single letters, or the run up to "i", "u", "asap", "now" or "bye".
     assert _repair_split_words("d.i.e") == "die"
     assert _repair_split_words("want.to.d.i.e.bye") == "want.to.die.bye"
     assert _repair_split_words("d.i.e.i mean it") == "die.i mean it"
-    assert _repair_split_words("d.i.e.u hear me") == "die.u hear me"
     assert _repair_split_words("d.i.e.a.s.a.p") == "die.a.s.a.p"
-    assert _repair_split_words("d.i.e.n.o.w") == "die.n.o.w"
-    assert _repair_split_words("d.i.e.b.y.e") == "die.b.y.e"
-    # Anything else after or before it: the letters spell another word, so nothing is cut.
-    for text in (
-        "d.i.e.t",
-        "d-i-e-s-e-l",
-        "d.e.a.d.l.i.n.e",
-        "s.t.u.d.i.e.s",
-        "b_o_y_f_r_i_e_n_d",
-        "de.a.d.l.i.n.e",
-        "d.i.e.i.t",
-        "d.i.e.a",
-        "d.i.e.a.s.a.p.s",
-    ):
-        assert _repair_split_words(text) == text
-    # Single letters after a piece of two letters or more do not make it a spelled-out word.
+    # No list of letters that may follow, and none that may come before.
+    assert _repair_split_words("d.i.e.t.o.d.a.y") == "die.t.o.d.a.y"
+    assert _repair_split_words("d.i.e.t d-i-e-s-e-l") == "die.t die-s-e-l"
+    assert _repair_split_words("d.e.a.d.l.i.n.e s.t.u.d.i.e.s") == "dead.l.i.n.e s.t.u.die.s"
+    assert _repair_split_words("t.o.d.i.e") == "t.o.die"
     assert _repair_split_words("over.dose.x.y my.self.t") == "overdose.x.y myself.t"
     # The longest listed word wins: "kill" is a word after "kil.l", "killing" after ".ing".
     assert _repair_split_words("kil.l.ing my.self") == "killing myself"
     assert _repair_split_words("good.bye.s wri.st.s.bye") == "goodbyes wrists.bye"
-    # A piece of two letters or more is not a spelled-out letter: rejoined as before.
     assert _repair_split_words("die.t dea.d.line stu.die.s") == "die.t dead.line stu.die.s"
 
 
