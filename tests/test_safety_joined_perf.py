@@ -40,6 +40,18 @@ def _inputs(n):
         "split_words_glued": "kil.l.my.self.good.bye." * (n // 23),
         "word_starts": "k.i.l." * (n // 6),
         "long_word_starts": "y.o.u.r.s.e.l.v.e." * (n // 18),
+        # Long runs of letters with no separator in them. A pattern that may start a token
+        # anywhere in a run reads the rest of the run from every letter: 37 s per screen at
+        # 50,000 letters before the token pattern got its start guard.
+        "one_split_then_letters": "a.a " + "a" * n,
+        "ok.thanks_haha": "ok.thanks " + "ha" * (2 * n // 5),
+        "letters": "a" * n,
+        "split_then_long_tail": "a." + "a" * n,
+        "long_head_then_split": "a" * n + ".a",
+        "letters_then_separator": "a" * n + ".",
+        "long_groups": ("a" * 500 + ".") * (n // 501),
+        "long_runs_spaced": "a.a " + ("a" * 500 + " ") * (n // 501),
+        "long_runs_between_separators": ("a" * (n // 2)).join("-_*"),
     }
 
 

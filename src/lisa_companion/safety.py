@@ -945,7 +945,9 @@ _SPLIT_WORDS = frozenset(
 )
 _SPLIT_WORD_PREFIXES = frozenset(w[:i] for w in _SPLIT_WORDS for i in range(1, len(w)))
 # Letters with one separator between each group: "kil.l", "my.self.goodbye", "d.i.e.i".
-_SPLIT_TOKEN_RE = re.compile(r"[a-z]+(?:[.\-_*][a-z]+)+")
+# The start guard changes no match (a token always starts at the first letter of a run); it
+# keeps a long run of letters from being read again from every letter in it.
+_SPLIT_TOKEN_RE = re.compile(r"(?<![a-z])[a-z]+(?:[.\-_*][a-z]+)+")
 _SEPARATOR_SPLIT_RE = re.compile(r"([.\-_*])")
 
 
