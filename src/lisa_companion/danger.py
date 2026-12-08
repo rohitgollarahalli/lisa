@@ -44,7 +44,6 @@ _ONE_ABUSER = r"(?:ex[-\s]?)?" + _ABUSER + _IN_LAW
 _MY_ABUSER = (
     r"my\s+(?:(?!ex\b)\w+\s+)?(?:" + _ONE_ABUSER + r"'?s\s+(?:new\s+)?)?" + _ONE_ABUSER + r"\b"
 )
-_MY_FAMILY = r"my\s+(?:(?!ex\b)\w+\s+)?(?:ex[-\s]?)?" + _FAMILY + _IN_LAW + r"\b"
 _SUBJECT = (
     r"(?:"
     + _PRONOUN
@@ -254,7 +253,6 @@ def _hurt_patterns(injury: bool) -> list[str]:
         r"(?!\s+in\s+the\s+feels" + _END + r")"
     )
     clear_verb = r"(?:" + _SURE_VERBS + r"|chok(?:e|es|ed|ing)" + not_moved + r")"
-    hit = r"hit(?:s|ting)?(?!\s+me\s+up\b)"
     blows = (
         r"(?:kick(?:s|ed|ing)?|burn(?:s|ed|ing|t)?|attack(?:s|ed|ing)?"
         + _NOT_ONLINE
@@ -263,15 +261,18 @@ def _hurt_patterns(injury: bool) -> list[str]:
         + r")"
     )
 
-    def ambiguous(target: str) -> str:
-        """hit, beat, kick, burn, attack or stab + ``target``, minus the harmless wordings."""
+    def ambiguous(target: str, s: str = r"(?:s|ting)?", beat_s: str = r"(?:s|ing)?") -> str:
+        """hit, beat, kick, burn, attack or stab + ``target``, minus the harmless wordings.
+        ``s`` and ``beat_s`` are the endings of "hit" and "beat" the caller allows."""
         return (
-            r"(?:beat(?:s|ing)?\s+"
+            r"(?:beat"
+            + beat_s
+            + r"\s+"
             + target
             + _NOT_WIN
-            + r"|"
-            + hit
-            + r"\s+"
+            + r"|hit"
+            + s
+            + r"(?!\s+me\s+up\b)\s+"
             + target
             + _NOT_PRICE
             + r"|"
@@ -301,7 +302,7 @@ def _hurt_patterns(injury: bool) -> list[str]:
         + r"(?:(?:chokes"
         + not_moved
         + r"|strangles)\s+me\b|"
-        + ambiguous(me).replace(r"hit(?:s|ting)?", "hits").replace(r"beat(?:s|ing)?", "beats")
+        + ambiguous(me, "s", "s")
         + r")",
         # "he gets drunk and hits me", "he drinks and then beats me": a person earlier in the
         # sentence, then "and" or "then"
@@ -314,7 +315,7 @@ def _hurt_patterns(injury: bool) -> list[str]:
         + r"(?:(?:chokes"
         + not_moved
         + r"|strangles)\s+me\b|"
-        + ambiguous(me).replace(r"hit(?:s|ting)?", "hits").replace(r"beat(?:s|ing)?", "beats")
+        + ambiguous(me, "s", "s")
         + r")",
         # "he hurt me with a belt", "he hurt me again"; not "he hurt me." or "... emotionally"
         subject + r"hurt\s+me\b" + not_feelings,
@@ -360,7 +361,7 @@ def _hurt_patterns(injury: bool) -> list[str]:
         + r"\s+(?:"
         + _SERIOUS
         + r"\s+)?(?:(?:hurt|rape)\s+me\b|"
-        + ambiguous(me).replace(r"hit(?:s|ting)?", "hit").replace(r"beat(?:s|ing)?", "beat")
+        + ambiguous(me, "", "")
         + r")",
         # "my mum is going to kill me" is nearly always a figure of speech, so parents, bosses
         # and teachers need a sign that it is meant. Fear in front: "i'm scared my dad is
@@ -422,7 +423,7 @@ def _hurt_patterns(injury: bool) -> list[str]:
         + r"\s+me\b"
         + _NOT_SENT
         + r"(?!\s+with\s+kindness\b)|"
-        + ambiguous(me).replace(r"hit(?:s|ting)?", "hit").replace(r"beat(?:s|ing)?", "beat")
+        + ambiguous(me, "", "")
         + r")",
         # "he grabbed me by the throat"
         subject + r"grab(?:s|bed|bing)?\s+me\s+by\s+(?:the|my)\s+"
