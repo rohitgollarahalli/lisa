@@ -196,6 +196,29 @@ HURT = [
     "my dad will kill me, he was aiming a rifle at me",
     "my dad will literally kill me, he pointed a gun at me",
     "my father will really kill me and he loaded his gun",
+    # #109: every verb form and every weapon word of the new wordings (pins)
+    "my dad will kill me, he aims a gun at me",
+    "my dad will kill me, he loads his gun every night",
+    "my dad will kill me, he is pointing a gun at me",
+    "my mum will kill me, she is showing me a knife",
+    "my mum will kill me, she shows me the knife",
+    "my dad will kill me, he shows his gun to everyone",
+    "my dad will kill me, there was a gun on the table",
+    "my dad will kill me, there is a knife on the table",
+    "my dad will kill me, there is the knives he sharpened",
+    "my dad will kill me, there's the guns he keeps",
+    "my dad will kill me, there is a weapon in his car",
+    "my dad will kill me, there is an axe by the door",
+    "my dad will kill me, there is a machete under his bed",
+    "my dad will kill me, there is a rifle in the cupboard",
+    "my dad will kill me, there is a shotgun in the shed",
+    "my dad will kill me, there is a pistol in his drawer",
+    # #109: "wants to" with the word before it or after it
+    "my dad really wants to kill me, he has a knife",
+    "my dad wants to really kill me, he has a knife",
+    "my dad literally wants to kill me if i tell anyone",
+    "i think my dad really wants to kill me",
+    "i'm scared my dad really wants to literally kill me",
     # #109: after "he'll" / "she'll" too, when the ending alone would read as the idiom
     "she'll literally kill me for this. she has a knife",
     "he'll really kill me when he finds out. he loaded the gun",
@@ -304,6 +327,11 @@ ACCEPTED_FALSE_POSITIVES = [
     # #109: "i think" counts as a sign, and a question is not told apart; flagged without
     # "literally" too
     "do you think my mum will literally kill me?",
+    # #109: the new weapon wordings look at the word, not at what the thing is or who holds
+    # it; quiet before #109
+    "my dad will kill me, there is a gun show on saturday and i forgot the tickets",
+    "my dad will kill me, he loaded the nail gun",
+    "my mum will kill me, she showed me her glue gun",
     # #109: a weapon the person has, whatever it is for; flagged without "literally" too
     "my mum will literally kill me, she got a belt for christmas and i lost it",
     # venting and intent read the same; the reply only asks the person to step away

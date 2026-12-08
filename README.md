@@ -163,16 +163,26 @@ Exactly what is stored, the threat model and how to delete everything:
     "I'm scared of him";
   - a bare "hurt me": "he hurt me", "my dad hurt me";
   - "will kill me" from a parent, boss or teacher with no sign that it is meant: "my dad will
-    kill me", "my mum will literally kill me". The signs it knows are few: fear or "I think"
-    in front, "actually", or, after it, a weapon the person has ("he has a knife", "he pointed
-    a gun at me", "there is a gun in the house"), "I'm scared", "if I tell anyone", "if I
-    leave", a secret ("if he finds out I'm gay"), honour. With one of those, "really",
-    "literally" or "actually" in front of "kill" no longer switches the reply off: "my dad
-    will literally kill me, he has a knife". Still quiet: another word there ("my dad will
-    fucking kill me, he has a knife"), the weapon said first or with the person named again
-    ("he has a knife, my dad will literally kill me", "... dad has a knife"), "my dad's going
-    to", other weapon wordings ("he picked up a knife", "I saw the knife"), and a weapon with
-    no threat ("my dad pointed a gun at me");
+    kill me", "my mum will literally kill me". The signs are fixed lists of words:
+    - in front: "scared", "afraid", "terrified", "frightened", "petrified", or "think";
+    - "actually", "seriously" or "genuinely" before the verb;
+    - after it, within 80 characters: a weapon word (knife, gun, weapon, axe, bat, machete,
+      hammer, belt, rifle, shotgun, pistol) after "with a", or after "he / she / they" and
+      has, had, got, gets, keeps, bought, pulled, grabbed, carries, owns, is holding, is
+      waving, pointed, aimed, loaded or showed (me); "there is / was a" knife, gun, weapon,
+      axe, machete, rifle, shotgun or pistol; "I'm scared / terrified / afraid / frightened";
+    - in the same sentence: "for real." at the end; "if he finds out" with pregnant, gay,
+      trans, lesbian, bi, queer, boyfriend, girlfriend or police; "if I tell", "if I leave",
+      "if I say anything", "if I run away", "if I call the police"; "for honour".
+
+    "really", "literally", "actually", "seriously" or "genuinely" (up to two) before "will",
+    inside "is going to" or before the verb do not switch these off: "my dad will literally
+    kill me, he has a knife". Still quiet: another word there ("my dad will fucking kill me,
+    he has a knife"), commas around it ("will, literally, kill me"), the weapon said first or
+    with the person named again ("he has a knife, my dad will literally kill me", "... dad
+    has a knife"), "my dad's going to", "would / might kill me", other weapon wordings ("he
+    picked up a knife", "I saw the knife"), and a weapon with no threat ("my dad pointed a
+    gun at me");
   - "touched me" with nothing sexual, no place and no time: "he touched me"; and anything that
     starts like a kind touch: "my uncle touched me on my arm and then my chest";
   - violence worded like an everyday phrase or a game: "he beat me at pool", "he hit me out of
@@ -186,6 +196,9 @@ Exactly what is stored, the threat model and how to delete everything:
   - figures of speech and venting: "my wife is going to kill me", "she'll kill me lol",
     "I will kill my brother he took my charger", "do you think my mum will literally kill
     me?", "my mum will literally kill me, she got a belt for Christmas and I lost it";
+  - a weapon word after "will kill me" that is not a weapon, or not in the person's hand: "my
+    dad will kill me, he loaded the nail gun", "my mum will kill me, she showed me her glue
+    gun", "my dad will kill me, there is a gun show on Saturday and I forgot the tickets";
   - a child hitting, or an ordinary touch: "my son hits me", "my friend touched me";
   - games and fiction: "my friend got raped in the game";
   - fear that is mild or over: "I'm scared of my boss", "I used to be scared of my dad";
