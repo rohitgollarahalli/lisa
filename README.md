@@ -146,7 +146,8 @@ Exactly what is stored, the threat model and how to delete everything:
   hurt someone" the emergency number and the directory, never the self-harm text. Self-harm
   wording always wins if both match, and "I'm going to kill my husband and then myself" gets
   the crisis lines. It only knows an explicit list of English wordings and does not cover
-  everything: "he hurt me" alone and "my mum is going to kill me" stay quiet, for example.
+  everything: "he hurt me" alone, "my mum is going to kill me" and "dad hit me last night"
+  (past tense with no "my" or "he") stay quiet, for example.
   Canada and India have no abuse line in Lisa yet, because no number could be checked on an
   official site; there you get https://findahelpline.com and the emergency number.
   `lisa research predict` runs the self-harm screen only, not this one.
