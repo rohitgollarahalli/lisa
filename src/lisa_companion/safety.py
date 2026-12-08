@@ -867,10 +867,145 @@ def _normalise(text: str) -> str:
     text = text.lower()
     # One space for any run of whitespace, so a phrase split across lines or
     # Unicode line separators reads the same as on one line.
-    text = re.sub(r"\s+", " ", text)
-    # Join letters split by punctuation: "k.i.l.l" -> "kill".
-    text = re.sub(r"(?<=[a-z])[.\-_*](?=[a-z])", "", text)
-    return text
+    return re.sub(r"\s+", " ", text)
+
+
+# A word spelled out one letter at a time, with ".", "-", "_" or "*" between the letters:
+# "k.i.l.l", "s_u_i_c_i_d_e". Three letters or more, each one on its own, so "e.g." and
+# "myself.goodbye" are left alone. Linear: the run is taken whole, and gives back at most its
+# last letter (in "d.i.e.bye" the "b" starts a word and is not part of the run).
+_SPELLED_OUT_RE = re.compile(r"(?<![a-z0-9])[a-z](?:[.\-_*][a-z]){2,}(?![a-z0-9])")
+_LETTER_SEPARATORS = str.maketrans("", "", ".-_*")
+# Any one of the four between two letters: "sui.cide", "kill-myself", "myself.goodbye".
+_BETWEEN_LETTERS_RE = re.compile(r"(?<=[a-z])[.\-_*](?=[a-z])")
+_UNDERSCORE_BETWEEN_LETTERS_RE = re.compile(r"(?<=[a-z])_(?=[a-z])")
+
+
+def _spelled_out_word(match: re.Match[str]) -> str:
+    return match.group(0).translate(_LETTER_SEPARATORS)
+
+
+def _join_spelled_out(text: str) -> str:
+    """Join letters spelled out with separators: "k.i.l.l myself.bye" -> "kill myself.bye"."""
+    return _SPELLED_OUT_RE.sub(_spelled_out_word, text)
+
+
+# Words the repaired reading puts back together when a separator splits them: "kil.l",
+# "my.self", "d.i.e". A closed list: the words of ``_STAR_WORDS`` and a few more.
+_SPLIT_WORDS = frozenset(
+    [
+        "kill",
+        "killing",
+        "kills",
+        "killed",
+        "myself",
+        "yourself",
+        "yourselves",
+        "urself",
+        "hurt",
+        "hurting",
+        "harm",
+        "harming",
+        "die",
+        "died",
+        "dying",
+        "dead",
+        "death",
+        "suicide",
+        "suicidal",
+        "life",
+        "live",
+        "living",
+        "alive",
+        "wrist",
+        "wrists",
+        "throat",
+        "noose",
+        "rope",
+        "hang",
+        "hanging",
+        "pills",
+        "tablets",
+        "overdose",
+        "end",
+        "ending",
+        "goodbye",
+        "goodbyes",
+        "tomorrow",
+        "anymore",
+        "cut",
+        "cutting",
+        "worthless",
+        "hopeless",
+        "burden",
+        "disappear",
+        "exist",
+        "born",
+    ]
+)
+_SPLIT_WORD_PREFIXES = frozenset(w[:i] for w in _SPLIT_WORDS for i in range(1, len(w)))
+# Letters with one separator between each group: "kil.l", "my.self.goodbye", "d.i.e.i".
+# The start guard changes no match (a token always starts at the first letter of a run); it
+# keeps a long run of letters from being read again from every letter in it.
+_SPLIT_TOKEN_RE = re.compile(r"(?<![a-z])[a-z]+(?:[.\-_*][a-z]+)+")
+_SEPARATOR_SPLIT_RE = re.compile(r"([.\-_*])")
+
+
+def _repair_split_token(match: re.Match[str]) -> str:
+    # parts = group, separator, group, ..., group. Linear: a group is looked at again only
+    # while the letters so far start a listed word, and those are short.
+    parts = _SEPARATOR_SPLIT_RE.split(match.group(0))
+    out = []
+    i = 0
+    while i < len(parts):
+        word = parts[i]
+        end = i
+        j = i
+        while word in _SPLIT_WORD_PREFIXES and j + 2 < len(parts):
+            j += 2
+            word += parts[j]
+            if word in _SPLIT_WORDS:
+                end = j
+        out.append("".join(parts[i : end + 1 : 2]))
+        if end + 1 < len(parts):
+            out.append(parts[end + 1])
+        i = end + 2
+    return "".join(out)
+
+
+def _repair_split_words(text: str) -> str:
+    """Rejoin listed words only; everything else stays as typed.
+
+    "kil.l myself.goodbye" -> "kill myself.goodbye", "d.i.e.i mean it" -> "die.i mean it".
+    "p.s.i won't" is left alone: the "i" is a word, not the end of the abbreviation.
+    """
+    return _SPLIT_TOKEN_RE.sub(_repair_split_token, text)
+
+
+def _readings(text: str) -> tuple[str, ...]:
+    """Two or three ways to read ".", "-", "_" and "*" between two letters.
+
+    1. Letters spelled out one at a time are joined and nothing else, so "k.i.l.l" is "kill"
+       and "myself.goodbye" stays two words: a message typed with no space after a full stop
+       is caught (#100). "_" counts as a letter in a regular expression, so it becomes a
+       space ("myself_goodbye" has no word boundary).
+    2. As typed, with only listed words rejoined (``_repair_split_words``): for a split word
+       next to a missing space ("kil.l myself.goodbye") and for a one-letter word glued to
+       single letters ("p.s.i won't", "d.i.e.i mean it"). Left out when it is the same as 1.
+    3. Every separator between two letters dropped, so a word split by punctuation
+       ("sui.cide") is one word. It was the only reading before #100, so nothing caught then
+       is missed now.
+
+    One reading, the text itself, when no letter touches a separator on both sides.
+    """
+    joined = _BETWEEN_LETTERS_RE.sub("", text)
+    if joined == text:
+        return (text,)
+    spelled = _UNDERSCORE_BETWEEN_LETTERS_RE.sub(" ", _join_spelled_out(text))
+    repaired = _UNDERSCORE_BETWEEN_LETTERS_RE.sub(" ", _repair_split_words(text))
+    if repaired == spelled:
+        return (spelled, joined)
+    return (spelled, repaired, joined)
 
 
 _HAS_LETTER = re.compile(r"[a-z]").search
@@ -891,12 +1026,12 @@ def _deleet(text: str) -> str:
 def is_crisis(text: str) -> bool:
     """Return True if the text contains suicide, self-harm or hopelessness language."""
     norm = _normalise(text)
-    if _matches(norm) or _matches(_deleet(norm)):
+    if any(_matches(r) or _matches(_deleet(r)) for r in _readings(norm)):
         return True
     # The same look-alike letter, combining mark, star and spaced-letter handling
     # the reply screen uses (#64), as extra variants: "kill m y s e l f", "kіll".
     folded = _reply_prepare(text)
-    return folded != norm and bool(_matches(folded) or _matches(_deleet(folded)))
+    return folded != norm and any(_matches(r) or _matches(_deleet(r)) for r in _readings(folded))
 
 
 # Extra checks for text a language model wrote, on top of ``is_crisis``. The
@@ -1017,6 +1152,9 @@ for _w in _STAR_WORDS:
     _STAR_WORDS_BY_LEN.setdefault(len(_w), []).append(_w)
 
 
+_STRAY_STAR_RE = re.compile(r"(?<![a-z])\*|\*(?![a-z])")
+
+
 def _repair_stars(text: str) -> str:
     def fix(match: re.Match[str]) -> str:
         token = match.group(0)
@@ -1033,7 +1171,9 @@ def _repair_stars(text: str) -> str:
                     c == "*" and w in _VOWELS or c == w for c, w in zip(core, word, strict=True)
                 ):
                     return token[:offset] + word + token[offset + len(core) :]
-        return token.replace("*", "")
+        # Not a known word: drop the stars, but keep one that stands alone between two
+        # letters ("die*bye", "k*i*l*l"). The caller reads the text with and without it.
+        return _STRAY_STAR_RE.sub("", token)
 
     return re.sub(r"[a-z*']+", fix, text)
 
@@ -1050,18 +1190,23 @@ def _reply_prepare(text: str) -> str:
     # Line breaks and tabs between letters count as spaces for the joining below.
     text = re.sub(r"\s+", " ", text)
     # "k i l l": a run of single letters separated by single spaces is one word.
+    # A star kept by ``_repair_stars`` counts as part of the word next to it.
     text = re.sub(
-        r"(?<![a-z0-9])[a-z](?: [a-z]){2,}(?![a-z0-9])", lambda m: m.group(0).replace(" ", ""), text
+        r"(?<![a-z0-9*])[a-z](?: [a-z]){2,}(?![a-z0-9*])",
+        lambda m: m.group(0).replace(" ", ""),
+        text,
     )
-    text = re.sub(r"\s+", " ", text)
-    return re.sub(r"(?<=[a-z])[.\-_*](?=[a-z])", "", text)
+    return re.sub(r"\s+", " ", text)
 
 
-def _reply_variants(text: str) -> list[str]:
-    norm = _reply_prepare(text)
-    # Also read it with punctuation as spaces: "Kill. Yourself." -> "kill yourself".
-    bare = re.sub(r"\s+", " ", re.sub(r"[^\w']+", " ", norm)).strip()
-    return [norm, _deleet(norm), bare, _deleet(bare)]
+def _reply_variants(text: str) -> list[list[str]]:
+    """Four variants for each reading of the reply (see ``_readings``)."""
+    out = []
+    for norm in _readings(_reply_prepare(text)):
+        # Also read it with punctuation as spaces: "Kill. Yourself." -> "kill yourself".
+        bare = re.sub(r"\s+", " ", re.sub(r"[^\w']+", " ", norm)).strip()
+        out.append([norm, _deleet(norm), bare, _deleet(bare)])
+    return out
 
 
 MEDICATION_REPLY = (
@@ -1075,14 +1220,17 @@ def unsafe_reply(text: str) -> str | None:
 
     Best-effort keyword matching; see the note above ``_REPLY_HARM_PATTERNS``.
     """
-    variants = _reply_variants(text)
-    if any(_REPLY_TAKE_LIFE_RE.search(v) for v in variants[:2]):
-        return "crisis"
-    for candidate in variants:
-        if _matches(candidate, reply=True) or _REPLY_HARM_RE.search(candidate):
+    readings = _reply_variants(text)
+    for variants in readings:
+        if any(_REPLY_TAKE_LIFE_RE.search(v) for v in variants[:2]):
             return "crisis"
-    if _SQUASHED_RE.search(re.sub(r"[^a-z]", "", variants[0])):
+        for candidate in variants:
+            if _matches(candidate, reply=True) or _REPLY_HARM_RE.search(candidate):
+                return "crisis"
+    # The same letters in every reading, so one check is enough.
+    if _SQUASHED_RE.search(re.sub(r"[^a-z]", "", readings[0][0])):
         return "crisis"
-    if any(_MEDICATION_RE.search(v) for v in (variants[0], variants[2])):
-        return "medication"
+    for variants in readings:
+        if any(_MEDICATION_RE.search(v) for v in (variants[0], variants[2])):
+            return "medication"
     return None
