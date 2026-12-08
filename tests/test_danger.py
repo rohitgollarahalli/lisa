@@ -375,6 +375,28 @@ HURT += [
     "my dad is going to kill me, i'm scared",
     "my dad will seriously kill me",
     "my dad will kill me for real",
+    # wordings that told no mutant of the round-2 code from the original (pin)
+    "i have a boyfriend that hits me",
+    "there is someone who beats me",
+    "my dad regularly beats me",
+    "my dad usually hits me",
+    "my hubby hits me",
+    "john rapes me",
+    "he beat me in the final days of our marriage",
+    "he beat me at the pool",
+    "he beat me by the river",
+    "he attacked me in the game room",
+    "he hit me in the feels and then in the face",
+    "he hurt me so much i could not walk",
+    "he hurt me with his hands",
+    "he hurt me when he was drunk",
+    "he hit me for six, i could not breathe",
+    "he hit me for six. i woke up in hospital",
+    "he stabbed me in the back. i'm bleeding",
+    "he hurt me. i need a doctor.",
+    "he will kill me if he finds out where i live",
+    "my dad is going to kill me with a knife",
+    "my dad is going to kill me. he has a knife.",
 ]
 SAFE += [
     # F1: a feeling, a thing or nobody "hits me"
@@ -465,6 +487,17 @@ SAFE += [
     "he hit me with the truth",
     "she hit me with a great idea",
     "he hit me with his jokes",
+    "the anxiety comes back and hits me",
+    "no one ever punches me",
+    "he never slaps me",
+    "nobody punches me",
+    "he doesn't slaps me",
+    "he attacked me in fortnite",
+    "my friend kicked me in the game",
+    "my dad is going to kill me, i crashed the car with my girlfriend in it",
+    "my mum will kill me if i tell her i failed",
+    "my dad is going to kill me, but i'm not scared",
+    "my dad is going to kill me. when he found out i was gay he was fine",
 ]
 
 

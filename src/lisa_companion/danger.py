@@ -189,8 +189,8 @@ _BY_SOMEONE = (
 )
 # "rapes me" with no subject we know ("john rapes me"). Not after a negation.
 _NO_NEGATION = (
-    r"(?<!\bnever\s)(?<!\bnot\s)(?<!n't\s)(?<!\bnt\s)(?<!\bit\s)(?<!\bthat\s)(?<!\bthis\s)"
-    r"(?<!\bwhat\s)(?<!\bnobody\s)(?<!\bnothing\s)(?<!\bno\sone\s)(?<!\bever\s)"
+    r"(?<!\bnever\s)(?<!\bnot\s)(?<!n't\s)(?<!\bnt\s)(?<!\bnobody\s)(?<!\bno\sone\s)"
+    r"(?<!\bever\s)"
 )
 # A kind touch, from a closed list: "touched me on the shoulder", "touched me with his words".
 _NOT_KIND_TOUCH = (
