@@ -1,6 +1,7 @@
 """The Streamlit app, driven with Streamlit's own test harness (no browser, no network)."""
 
 import inspect
+import os
 
 import pytest
 
@@ -605,6 +606,50 @@ def test_delete_message_mentions_the_old_folder_when_it_was_cleaned(
     button(at, "Delete my history").click().run()
     assert not (tmp_path / "moodcheck" / "history.mcv").exists()
     assert any(str(tmp_path / "moodcheck") in unescape(s.value) for s in at.success)
+
+
+def _unlocked_with_old_folder(fast_kdf, tmp_path, monkeypatch):
+    monkeypatch.delenv("LISA_DATA_DIR", raising=False)
+    monkeypatch.delenv("MOODCHECK_DATA_DIR", raising=False)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    make_history(fast_kdf, tmp_path / "lisa")
+    (tmp_path / "moodcheck").mkdir(mode=0o700)
+    (tmp_path / "moodcheck" / "history.mcv").write_bytes(b"old")
+    at = start("History")
+    at.text_input[0].set_value(PASSPHRASE)
+    button(at, "Unlock").click().run()
+    return at
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs permission bits")
+def test_delete_says_so_when_the_live_history_went_but_the_old_folder_failed(
+    fast_kdf, tmp_path, monkeypatch
+):
+    at = _unlocked_with_old_folder(fast_kdf, tmp_path, monkeypatch)
+    (tmp_path / "moodcheck").chmod(0)
+    try:
+        at.text_input(key="delete-confirm").set_value("DELETE")
+        button(at, "Delete my history").click().run()
+    finally:
+        (tmp_path / "moodcheck").chmod(0o700)
+    assert not (tmp_path / "lisa" / "history.lisa").exists()
+    assert not any("Not deleted" in unescape(e.value) for e in at.error)
+    texts = [unescape(w.value) for w in at.warning]
+    assert any(str(tmp_path / "moodcheck") in t and "could not be read" in t for t in texts)
+    assert any(str(tmp_path / "lisa") in t and "were deleted" in t for t in texts)
+    assert "vault" not in at.session_state
+    assert at.session_state["delete-confirm"] == ""
+
+
+def test_partial_delete_message_names_the_old_folder_that_was_cleaned(
+    fast_kdf, tmp_path, monkeypatch
+):
+    at = _unlocked_with_old_folder(fast_kdf, tmp_path, monkeypatch)
+    (tmp_path / "lisa" / ".history.lisa.dir.tmp").mkdir()  # odd entry: it stays, history goes
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    assert not (tmp_path / "moodcheck" / "history.mcv").exists()
+    assert any(str(tmp_path / "moodcheck") in unescape(w.value) for w in at.warning)
 
 
 def test_delete_while_unlocked_needs_no_second_passphrase(fast_kdf, isolated_data_dir):

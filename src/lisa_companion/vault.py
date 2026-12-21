@@ -51,7 +51,7 @@ import sys
 import time
 import unicodedata
 import warnings
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -991,29 +991,65 @@ def delete_vault(directory: Path | None = None) -> bool:
     folders = (live, other) if other else (live,)
     deleted = False
     errors: list[tuple[Path, VaultError]] = []
+    unreadable: list[tuple[Path, OSError]] = []
+    cleaned: list[Path] = []  # folders where something was deleted and nothing went wrong
     for folder in folders:
         try:
-            deleted = _delete_in(folder) or deleted
+            if folder != live:
+                try:
+                    owned_files(folder)
+                except OSError as exc:  # cannot tell what is in it: say so, do not guess
+                    unreadable.append((folder, exc))
+                    continue
+            if _delete_in(folder):
+                deleted = True
+                cleaned.append(folder)
         except VaultError as exc:
             errors.append((folder, exc))
-    if not errors:
+    if not errors and not unreadable:
         return deleted
     if len(folders) == 1:
         raise errors[0][1]
-    raise _combined_error(folders, errors)
+    raise _combined_error(live, cleaned, errors, unreadable)
 
 
-def _combined_error(folders: Sequence[Path], errors: list[tuple[Path, VaultError]]) -> VaultError:
-    """One error for a delete that touched two folders: each failure names its folder, the
-    folders that were cleaned are listed, and a history still present outranks a leftover."""
-    failed = {folder for folder, _ in errors}
-    text = "; ".join(f"{folder}: {exc}" for folder, exc in errors)
-    cleaned = [str(folder) for folder in folders if folder not in failed]
-    if cleaned:
-        text += f". Already cleaned: {', '.join(cleaned)}"
-    if all(isinstance(exc, PartialDeleteError) for _, exc in errors):
+class MultiFolderError(VaultError):
+    """The live folder and the old one were both handled and at least one could not be.
+
+    ``deleted`` is True when a history was removed from some folder, so a caller must not
+    tell the user that nothing was deleted.
+    """
+
+    def __init__(self, message: str, deleted: bool) -> None:
+        super().__init__(message)
+        self.deleted = deleted
+
+
+def _combined_error(
+    live: Path,
+    cleaned: list[Path],
+    errors: list[tuple[Path, VaultError]],
+    unreadable: list[tuple[Path, OSError]],
+) -> VaultError:
+    """One error for a delete that touched both default folders. Each folder is named with
+    what happened to it; a history still present outranks a leftover."""
+    parts: list[str] = []
+    for folder, exc in errors:
+        parts.append(
+            f"{folder}: {exc}" if folder == live else f"{folder} could not be cleaned: {exc}"
+        )
+    for folder, os_exc in unreadable:
+        parts.append(
+            f"{folder} could not be read ({_why(os_exc)}), so it was not checked; "
+            "it may hold an older Lisa history"
+        )
+    parts.extend(f"{folder} was cleaned: its Lisa files were deleted" for folder in cleaned)
+    text = "; ".join(parts) + ". Fix the folder's permissions and run `lisa history delete` again"
+    if not unreadable and all(isinstance(exc, PartialDeleteError) for _, exc in errors):
         return PartialDeleteError(text)
-    return VaultError(f"some history could not be deleted. {text}")
+    # A partly failed live folder still had its history removed.
+    deleted = bool(cleaned) or any(isinstance(exc, PartialDeleteError) for _, exc in errors)
+    return MultiFolderError(text, deleted)
 
 
 def _delete_in(directory: Path) -> bool:

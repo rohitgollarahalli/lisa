@@ -540,6 +540,11 @@ def _delete_history() -> None:
         return
     except vault.PartialDeleteError as exc:
         deleted, partial = True, str(exc)
+    except vault.MultiFolderError as exc:
+        if not exc.deleted:
+            state.delete_message = ("error", f"{exc}. Nothing was deleted.")
+            return
+        deleted, partial = True, str(exc)  # the live history is gone: forget it like a delete
     except vault.VaultError as exc:
         state.delete_message = ("error", f"{exc}. Not deleted.")
         if state.get("vault") is not None:

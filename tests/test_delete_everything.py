@@ -406,6 +406,41 @@ def test_live_folder_with_only_a_temp_copy_is_cleaned(both_folders):
         (both_folders / "lisa").mkdir(exist_ok=True, mode=0o700)
 
 
+@posix_only
+def test_unreadable_empty_old_folder_is_reported_as_not_checked(both_folders, restore_modes):
+    (both_folders / "moodcheck" / "history.mcv").unlink()
+    (both_folders / "moodcheck").chmod(0)
+    with pytest.raises(vault.VaultError) as caught:
+        vault.delete_vault()
+    message = str(caught.value)
+    assert not (both_folders / "lisa" / "history.lisa").exists()
+    assert "could not be read" in message and "not checked" in message
+    assert "older Lisa history" in message
+    assert "cannot delete the history file" not in message
+    assert str(both_folders / "moodcheck") in message
+
+
+@posix_only
+def test_cleaned_lists_only_folders_where_something_was_deleted(both_folders, restore_modes):
+    (both_folders / "lisa" / "history.lisa").unlink()
+    (both_folders / "lisa").rmdir()  # the live folder does not exist at all
+    (both_folders / "moodcheck").chmod(0)
+    with pytest.raises(vault.VaultError) as caught:
+        vault.delete_vault()
+    assert str(both_folders / "lisa") not in str(caught.value)
+    assert "was cleaned" not in str(caught.value)
+
+
+@posix_only
+def test_cli_still_exits_1_for_an_unreadable_old_folder(both_folders, restore_modes, capsys):
+    (both_folders / "moodcheck" / "history.mcv").unlink()
+    (both_folders / "moodcheck").chmod(0)
+    code, _ = _delete_via_cli(True)
+    err = capsys.readouterr().err
+    assert code == 1 and "not checked" in err
+    assert not (both_folders / "lisa" / "history.lisa").exists()
+
+
 # --- reminders ------------------------------------------------------------------------
 
 
