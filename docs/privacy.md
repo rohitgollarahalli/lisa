@@ -105,7 +105,8 @@ unprivileged user namespaces).
   Coming from moodcheck (the earlier name): `MOODCHECK_DATA_DIR` is still read, with a
   deprecation warning, when `LISA_DATA_DIR` is not set. If no `lisa` data directory exists but
   a `moodcheck` one does, Lisa keeps using it, and a `history.mcv` file in it is opened as
-  before. Nothing is moved or deleted for you; to switch, move the file to `lisa/history.lisa`.
+  before. Nothing is moved for you; to switch, move the file to `lisa/history.lisa`. `lisa history delete`
+  removes the history in both folders.
 - Cache directory (research models): `$XDG_CACHE_HOME/lisa` or `~/.cache/lisa`
   (`%LOCALAPPDATA%\lisa` on Windows).
 - Files inside the data directory, and only these: `history.lisa` (the history and the safety
@@ -185,14 +186,11 @@ does not know about, so all three refuse a path inside Lisa's data folder (after
 links and `..`) and ask you to choose another place, such as your home folder. Keep those
 files elsewhere and delete them yourself, as above.
 
-A leftover old `moodcheck` data folder is not removed when a `lisa` one exists: `history delete`
-removes the `lisa` history only, and Lisa then starts using the old folder again (its
-`history.mcv` shows up as your history). Run `lisa history delete` a second time, or remove the
-`moodcheck` folder yourself, to get rid of it.
-
-If you used moodcheck before, also check for an old `moodcheck` data directory next to the
-`lisa` one (see "Where the files are"). While a `lisa` folder exists, `history delete` does
-not touch it (see above).
+If you used moodcheck before, an old `moodcheck` data folder may sit next to the `lisa` one.
+When Lisa uses the default location, `history delete` (and the web app's delete button) empties
+both: it removes `history.mcv`, its temp copies and its lock file there as well, and the
+folder if nothing else is in it. Files that are not Lisa's are never touched. If you chose the
+folder yourself with `LISA_DATA_DIR` or `MOODCHECK_DATA_DIR`, only that folder is cleaned.
 `history delete` overwrites the file once with random bytes, flushes it to disk, removes
 it, and removes the directory if it is empty. That does not guarantee the old bytes are
 gone: every save writes a new file, so blocks of earlier versions can stay on disk until the

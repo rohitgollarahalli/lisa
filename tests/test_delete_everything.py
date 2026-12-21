@@ -178,18 +178,100 @@ def test_a_directory_with_a_temp_name_is_left_alone(tmp_path, fast_kdf):
     assert (d / ".history.lisa.dir.tmp" / "inner").exists()
 
 
-def test_old_moodcheck_folder_comes_back_after_delete(tmp_path, monkeypatch, fast_kdf):
-    """Known, documented, unchanged: the repro for the follow-up issue."""
+@pytest.fixture
+def both_folders(tmp_path, monkeypatch):
+    """The platform default location with a ``lisa`` and an old ``moodcheck`` folder."""
     monkeypatch.delenv("LISA_DATA_DIR", raising=False)
     monkeypatch.delenv("MOODCHECK_DATA_DIR", raising=False)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
-    (tmp_path / "lisa").mkdir()
+    (tmp_path / "lisa").mkdir(mode=0o700)
     (tmp_path / "lisa" / "history.lisa").write_bytes(b"x")
-    (tmp_path / "moodcheck").mkdir()
+    (tmp_path / "moodcheck").mkdir(mode=0o700)
     (tmp_path / "moodcheck" / "history.mcv").write_bytes(b"y")
+    return tmp_path
+
+
+def test_old_moodcheck_history_is_deleted_too_and_does_not_come_back(both_folders):
+    """Issue #92: after delete there is no history left to fall back to."""
     assert vault.delete_vault() is True
-    assert vault.default_data_dir() == tmp_path / "moodcheck"
-    assert (tmp_path / "moodcheck" / "history.mcv").exists()
+    assert not (both_folders / "moodcheck" / "history.mcv").exists()
+    assert not (both_folders / "lisa" / "history.lisa").exists()
+    assert not Vault.exists(vault.default_data_dir())
+    assert vault.delete_vault() is False
+
+
+def test_old_folder_temp_copies_and_lock_are_removed_and_other_files_kept(both_folders):
+    old = both_folders / "moodcheck"
+    (old / ".history.mcv.abc.tmp").write_bytes(b"z")
+    (old / vault.LOCK_NAME).write_bytes(b"")
+    (old / "notes.txt").write_text("mine")
+    vault.delete_vault()
+    assert sorted(p.name for p in old.iterdir()) == ["notes.txt"]
+
+
+def test_delete_works_when_only_the_old_folder_has_a_history(both_folders):
+    (both_folders / "lisa" / "history.lisa").unlink()
+    assert vault.default_data_dir() == both_folders / "moodcheck"
+    assert vault.delete_vault() is True
+    assert not (both_folders / "moodcheck").exists()
+    assert (both_folders / "lisa").is_dir()
+
+
+def test_old_folder_is_left_alone_when_the_location_is_chosen(both_folders, monkeypatch):
+    chosen = both_folders / "chosen" / "lisa"
+    chosen.mkdir(parents=True, mode=0o700)
+    (chosen / "history.lisa").write_bytes(b"x")
+    monkeypatch.setenv("LISA_DATA_DIR", str(chosen))
+    assert vault.delete_vault() is True
+    assert (both_folders / "moodcheck" / "history.mcv").exists()
+    assert (both_folders / "lisa" / "history.lisa").exists()
+
+
+def test_old_folder_is_left_alone_when_a_directory_is_passed(both_folders):
+    assert vault.delete_vault(both_folders / "lisa") is True
+    assert (both_folders / "moodcheck" / "history.mcv").exists()
+
+
+@symlinks
+def test_a_linked_old_folder_is_not_followed_and_lisa_is_still_deleted(both_folders):
+    real = both_folders / "elsewhere"
+    real.mkdir()
+    (both_folders / "moodcheck" / "history.mcv").unlink()
+    (both_folders / "moodcheck").rmdir()
+    (both_folders / "moodcheck").symlink_to(real, target_is_directory=True)
+    (real / "history.mcv").write_bytes(b"y")
+    assert vault.delete_vault() is True
+    assert not (both_folders / "lisa" / "history.lisa").exists()
+    assert (real / "history.mcv").exists()
+
+
+@symlinks
+def test_a_refused_live_folder_still_deletes_the_old_one(both_folders):
+    (both_folders / "lisa" / "history.lisa").unlink()
+    (both_folders / "lisa").rmdir()
+    real = both_folders / "real"
+    real.mkdir()
+    (real / "history.lisa").write_bytes(b"x")
+    (both_folders / "lisa").symlink_to(real, target_is_directory=True)
+    with pytest.raises(vault.VaultError):
+        vault.delete_vault()
+    assert not (both_folders / "moodcheck" / "history.mcv").exists()
+    assert (real / "history.lisa").exists()  # the linked folder is refused, not followed
+
+
+def test_cli_delete_leaves_no_history_to_fall_back_to(both_folders):
+    assert cli.main(["history", "delete", "--yes"]) == 0
+    assert not (both_folders / "moodcheck" / "history.mcv").exists()
+    assert not Vault.exists(vault.default_data_dir())
+
+
+def test_cli_delete_prompt_names_the_old_folder(both_folders, capsys):
+    from lisa_companion import history
+
+    lines: list[str] = []
+    history.cmd_delete(False, read=lambda _: "DELETE", write=lines.append)
+    assert any(str(both_folders / "moodcheck") in line for line in lines)
+    assert not (both_folders / "moodcheck" / "history.mcv").exists()
 
 
 # --- reminders ------------------------------------------------------------------------

@@ -951,6 +951,23 @@ def _still_there(problems: list[str]) -> str:
     return f"{message}: {'; '.join(problems)}" if problems else message
 
 
+def other_default_dir() -> Path | None:
+    """The other default data folder (``lisa`` or the old ``moodcheck``) next to the live one.
+
+    Only when the location comes from the platform default, not from ``$LISA_DATA_DIR`` or
+    ``$MOODCHECK_DATA_DIR``: a folder the user chose is never joined with a neighbour. Returns
+    None when it does not exist, is a link, or there is no such pair.
+    """
+    if os.environ.get("LISA_DATA_DIR") or os.environ.get(LEGACY_DATA_DIR_VARIABLE):
+        return None
+    live = default_data_dir()
+    names = {DIRECTORY_NAME: LEGACY_DIRECTORY_NAME, LEGACY_DIRECTORY_NAME: DIRECTORY_NAME}
+    if live.name not in names:
+        return None
+    other = live.with_name(names[live.name])
+    return other if other.is_dir() and not other.is_symlink() else None
+
+
 def delete_vault(directory: Path | None = None) -> bool:
     """Overwrite the history file (and stale temp files) once with random bytes, unlink them.
 
@@ -958,8 +975,29 @@ def delete_vault(directory: Path | None = None) -> bool:
     Returns False if there was nothing to delete. No passphrase is needed. Raises
     ``VaultError`` if the file is still there afterwards. See ``DELETE_NOTE`` for what this
     cannot guarantee.
+
+    With no ``directory`` (the default location), the old ``moodcheck`` folder next to the
+    ``lisa`` one is emptied too, so a history left there cannot become the live one. Both
+    folders are always tried; if one fails, the other is still deleted and the first
+    error is raised at the end.
     """
-    directory = directory or default_data_dir()
+    if directory is not None:
+        return _delete_in(directory)
+    live = default_data_dir()
+    other = other_default_dir()
+    deleted = False
+    first_error: VaultError | None = None
+    for folder in (live, other) if other else (live,):
+        try:
+            deleted = _delete_in(folder) or deleted
+        except VaultError as exc:
+            first_error = first_error or exc
+    if first_error:
+        raise first_error
+    return deleted
+
+
+def _delete_in(directory: Path) -> bool:
     paths = [directory / FILE_NAME, directory / LEGACY_FILE_NAME]  # both, so none is left behind
     try:
         if directory.is_symlink():

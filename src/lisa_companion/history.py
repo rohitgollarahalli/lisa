@@ -321,6 +321,9 @@ def cmd_delete(
             f"This permanently deletes your saved history ({path}), and a safety plan if you "
             "saved one in it. To remove only the plan, use: lisa safety-plan delete"
         )
+        old = vault.other_default_dir() if directory is None else None
+        if old is not None and vault.owned_files(old):
+            write(f"It also deletes the Lisa files in the other default folder, {old}.")
         try:
             typed = read("Type DELETE to confirm: ")
         except (EOFError, KeyboardInterrupt):
