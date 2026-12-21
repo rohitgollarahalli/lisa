@@ -309,30 +309,41 @@ def cmd_delete(
     try:
         folder = directory or vault.default_data_dir()
         path = folder / vault.history_file_name(folder)
-        live = Vault.exists(folder)
-        # The other default folder (old moodcheck / new lisa) is emptied too; a lone lock
-        # file there is not a history, as in ``delete_vault``.
-        other = vault.other_default_dir() if directory is None else None
-        other_files = (
-            [p for p in vault.owned_files(other) if p.name != vault.LOCK_NAME] if other else []
-        )
-        if not live and not other_files:
-            write("No saved history to delete.")
-            _note_reminder(write)
-            return 0
+        history = Vault.exists(folder)
+        # A lone lock file is not a history (as in ``delete_vault``); stale temp copies are.
+        live_files = [p for p in vault.owned_files(folder) if p.name != vault.LOCK_NAME]
     except (VaultError, OSError) as exc:
         _err(str(exc))
         return 1
+    # The other default folder (old moodcheck / new lisa) is emptied too. A failure to look at
+    # it must never stop the live folder from being deleted: delete_vault reports it after.
+    other_files: list[Path] = []
+    other_unreadable = False
+    other = vault.other_default_dir() if directory is None else None
+    if other is not None:
+        try:
+            other_files = [p for p in vault.owned_files(other) if p.name != vault.LOCK_NAME]
+        except OSError:
+            other_unreadable = True
+    if not history and not live_files and not other_files and not other_unreadable:
+        write("No saved history to delete.")
+        _note_reminder(write)
+        return 0
     if not yes:
-        if live:
+        if history:
             write(
                 f"This permanently deletes your saved history ({path}), and a safety plan if "
                 "you saved one in it. To remove only the plan, use: lisa safety-plan delete"
             )
+        elif live_files:
+            names = ", ".join(p.name for p in live_files)
+            write(f"This permanently deletes leftover Lisa files in {folder}: {names}")
         if other_files:
             names = ", ".join(p.name for p in other_files)
-            lead = "It also deletes" if live else "This permanently deletes"
+            lead = "It also deletes" if history or live_files else "This permanently deletes"
             write(f"{lead} these Lisa files in the other default folder, {other}: {names}")
+        if other_unreadable:
+            write(f"Lisa cannot read the other default folder, {other}; it will be tried too.")
         try:
             typed = read("Type DELETE to confirm: ")
         except (EOFError, KeyboardInterrupt):
@@ -351,7 +362,7 @@ def cmd_delete(
     except VaultError as exc:
         _err(str(exc))
         return 1
-    write("Deleted." if live else f"Deleted the Lisa files in {other}.")
+    write("Deleted." if history or live_files else f"Deleted the Lisa files in {other}.")
     write(vault.DELETE_NOTE)
     _note_reminder(write)
     return 0

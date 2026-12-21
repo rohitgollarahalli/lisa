@@ -587,6 +587,26 @@ def test_delete_while_locked_needs_the_passphrase(fast_kdf, isolated_data_dir):
     assert not vault.Vault.exists()
 
 
+def test_delete_message_mentions_the_old_folder_when_it_was_cleaned(
+    fast_kdf, tmp_path, monkeypatch
+):
+    """Issue #92: at the default location the old moodcheck folder is emptied too, and the
+    message says so."""
+    monkeypatch.delenv("LISA_DATA_DIR", raising=False)
+    monkeypatch.delenv("MOODCHECK_DATA_DIR", raising=False)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    make_history(fast_kdf, tmp_path / "lisa")
+    (tmp_path / "moodcheck").mkdir(mode=0o700)
+    (tmp_path / "moodcheck" / "history.mcv").write_bytes(b"old")
+    at = start("History")
+    at.text_input[0].set_value(PASSPHRASE)
+    button(at, "Unlock").click().run()
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    assert not (tmp_path / "moodcheck" / "history.mcv").exists()
+    assert any(str(tmp_path / "moodcheck") in unescape(s.value) for s in at.success)
+
+
 def test_delete_while_unlocked_needs_no_second_passphrase(fast_kdf, isolated_data_dir):
     make_history(fast_kdf, isolated_data_dir)
     at = start("History")

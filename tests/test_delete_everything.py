@@ -331,6 +331,81 @@ def test_declining_the_prompt_keeps_the_old_folder(both_folders):
     assert (both_folders / "moodcheck" / ".history.mcv.abc.tmp").exists()
 
 
+# --- failures in one folder (breaker findings on #116) --------------------------------------
+
+posix_only = pytest.mark.skipif(
+    os.name != "posix" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+    reason="needs permission bits and a non-root user",
+)
+
+
+@pytest.fixture
+def restore_modes(both_folders):
+    yield
+    for name in ("lisa", "moodcheck"):
+        folder = both_folders / name
+        if folder.exists():
+            folder.chmod(0o700)
+
+
+@posix_only
+def test_unreadable_old_folder_does_not_block_deleting_the_live_history(
+    both_folders, restore_modes, capsys
+):
+    (both_folders / "moodcheck").chmod(0)
+    code, out = _delete_via_cli(True)
+    err = capsys.readouterr().err
+    assert not (both_folders / "lisa" / "history.lisa").exists()
+    assert code == 1
+    assert str(both_folders / "moodcheck") in err + out
+
+
+@posix_only
+def test_unreadable_old_folder_with_the_prompt(both_folders, restore_modes, capsys):
+    (both_folders / "moodcheck").chmod(0)
+    code, out = _delete_via_cli(False)
+    assert code == 1
+    assert not (both_folders / "lisa" / "history.lisa").exists()
+    assert str(both_folders / "moodcheck") in out + capsys.readouterr().err
+
+
+@posix_only
+def test_a_history_still_there_outranks_a_partial_leftover(both_folders, restore_modes):
+    (both_folders / "lisa" / vault.LOCK_NAME).mkdir()  # live: history goes, odd .lock stays
+    (both_folders / "moodcheck").chmod(0o500)  # old: history.mcv cannot be unlinked
+    with pytest.raises(vault.VaultError) as caught:
+        vault.delete_vault()
+    assert not isinstance(caught.value, vault.PartialDeleteError)
+    message = str(caught.value)
+    assert str(both_folders / "moodcheck") in message
+    assert str(both_folders / "lisa") in message
+    assert (both_folders / "moodcheck" / "history.mcv").exists()
+
+
+@posix_only
+def test_a_failure_names_the_folder_and_says_the_other_was_cleaned(both_folders, restore_modes):
+    (both_folders / "lisa").chmod(0o500)  # live cannot be written; old is fine
+    with pytest.raises(vault.VaultError) as caught:
+        vault.delete_vault()
+    message = str(caught.value)
+    assert str(both_folders / "lisa") in message
+    assert str(both_folders / "moodcheck") in message and "cleaned" in message
+    assert not (both_folders / "moodcheck" / "history.mcv").exists()
+
+
+def test_live_folder_with_only_a_temp_copy_is_cleaned(both_folders):
+    (both_folders / "lisa" / "history.lisa").unlink()
+    (both_folders / "moodcheck" / "history.mcv").unlink()
+    (both_folders / "moodcheck").rmdir()
+    tmp = both_folders / "lisa" / ".history.lisa.abc.tmp"
+    for yes in (True, False):
+        tmp.write_bytes(b"z")
+        code, out = _delete_via_cli(yes)
+        assert code == 0 and not tmp.exists()
+        assert "No saved history" not in out
+        (both_folders / "lisa").mkdir(exist_ok=True, mode=0o700)
+
+
 # --- reminders ------------------------------------------------------------------------
 
 

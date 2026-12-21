@@ -51,7 +51,7 @@ import sys
 import time
 import unicodedata
 import warnings
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -984,17 +984,36 @@ def delete_vault(directory: Path | None = None) -> bool:
     if directory is not None:
         return _delete_in(directory)
     live = default_data_dir()
-    other = other_default_dir()
+    try:
+        other = other_default_dir()
+    except OSError:
+        other = None
+    folders = (live, other) if other else (live,)
     deleted = False
-    first_error: VaultError | None = None
-    for folder in (live, other) if other else (live,):
+    errors: list[tuple[Path, VaultError]] = []
+    for folder in folders:
         try:
             deleted = _delete_in(folder) or deleted
         except VaultError as exc:
-            first_error = first_error or exc
-    if first_error:
-        raise first_error
-    return deleted
+            errors.append((folder, exc))
+    if not errors:
+        return deleted
+    if len(folders) == 1:
+        raise errors[0][1]
+    raise _combined_error(folders, errors)
+
+
+def _combined_error(folders: Sequence[Path], errors: list[tuple[Path, VaultError]]) -> VaultError:
+    """One error for a delete that touched two folders: each failure names its folder, the
+    folders that were cleaned are listed, and a history still present outranks a leftover."""
+    failed = {folder for folder, _ in errors}
+    text = "; ".join(f"{folder}: {exc}" for folder, exc in errors)
+    cleaned = [str(folder) for folder in folders if folder not in failed]
+    if cleaned:
+        text += f". Already cleaned: {', '.join(cleaned)}"
+    if all(isinstance(exc, PartialDeleteError) for _, exc in errors):
+        return PartialDeleteError(text)
+    return VaultError(f"some history could not be deleted. {text}")
 
 
 def _delete_in(directory: Path) -> bool:

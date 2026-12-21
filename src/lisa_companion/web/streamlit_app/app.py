@@ -11,6 +11,7 @@ disagree: ``screening.flow.describe_results``, ``screening.guidance``, ``helplin
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any
 
 import streamlit as st
@@ -501,6 +502,17 @@ def _lock() -> None:
     st.session_state.pop("vault", None)
 
 
+def _other_folder_with_files() -> Path | None:
+    """The other default data folder, if it holds Lisa files that a delete will remove."""
+    try:
+        other = vault.other_default_dir()
+        if other is not None and any(p.name != vault.LOCK_NAME for p in vault.owned_files(other)):
+            return other
+    except OSError:
+        pass
+    return None
+
+
 def _delete_history() -> None:
     """Delete the file, but only for someone who has the passphrase: the unlocked history of
     this session (checked against the file once more) or a passphrase typed here."""
@@ -521,6 +533,7 @@ def _delete_history() -> None:
             return
         else:
             vault.Vault.open(str(state["delete-pass"]))
+        also = _other_folder_with_files()
         deleted, partial = vault.delete_vault(), ""
     except vault.WrongPassphraseError as exc:
         state.delete_message = ("error", f"{exc}. Not deleted. Your history was not changed.")
@@ -538,6 +551,8 @@ def _delete_history() -> None:
     state["delete-pass"] = ""
     if deleted:
         text = "Deleted. " + vault.DELETE_NOTE
+        if also is not None and not partial:
+            text += f" The Lisa files in the other default folder, {also}, were deleted too."
         note = remind.leftover_note()
         text += " " + note if note else ""
         if partial:
