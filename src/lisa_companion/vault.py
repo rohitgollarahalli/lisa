@@ -271,9 +271,19 @@ def default_data_dir() -> Path:
     current, legacy = base / DIRECTORY_NAME, base / LEGACY_DIRECTORY_NAME
     # Use the old directory while it holds the only history, even if an empty ``lisa``
     # directory has appeared, so the old history is never silently left behind.
-    if not (current / FILE_NAME).exists() and (legacy / LEGACY_FILE_NAME).exists():
+    if not _exists(current / FILE_NAME) and _exists(legacy / LEGACY_FILE_NAME):
         return legacy
     return current
+
+
+def _exists(path: Path) -> bool:
+    """``Path.exists`` that answers False when the path cannot be checked.
+
+    Python 3.14 already behaves this way; on 3.10 to 3.13 ``Path.exists`` raises
+    ``PermissionError`` for a file inside an unreadable folder, which would crash before
+    the caller can say what was not checked.
+    """
+    return os.path.exists(path)
 
 
 def _same_file(a: Path, b: Path) -> bool:
