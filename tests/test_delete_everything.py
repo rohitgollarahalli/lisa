@@ -441,6 +441,69 @@ def test_cli_still_exits_1_for_an_unreadable_old_folder(both_folders, restore_mo
     assert not (both_folders / "lisa" / "history.lisa").exists()
 
 
+# --- code-review findings on #116 -----------------------------------------------------------
+
+
+def test_the_other_folder_is_cleaned_before_the_live_one(both_folders, monkeypatch):
+    """A half-done delete must never leave the old history as the only one."""
+    order: list[Path] = []
+    real = vault._delete_in
+
+    def spy(directory, *args, **kwargs):
+        order.append(directory)
+        return real(directory, *args, **kwargs)
+
+    monkeypatch.setattr(vault, "_delete_in", spy)
+    vault.delete_vault()
+    assert order == [both_folders / "moodcheck", both_folders / "lisa"]
+
+
+@posix_only
+def test_a_live_failure_does_not_claim_the_live_history_was_deleted(both_folders, restore_modes):
+    (both_folders / "lisa").chmod(0o500)  # the live history cannot be removed
+    with pytest.raises(vault.MultiFolderError) as caught:
+        vault.delete_vault()
+    assert caught.value.live_deleted is False
+    assert (both_folders / "lisa" / "history.lisa").exists()
+    assert not (both_folders / "moodcheck" / "history.mcv").exists()
+
+
+def test_live_deleted_is_true_when_the_live_history_went(both_folders):
+    (both_folders / "moodcheck" / vault.LOCK_NAME).mkdir()  # the other folder keeps an odd entry
+    with pytest.raises(vault.VaultError):
+        vault.delete_vault()
+    assert not (both_folders / "lisa" / "history.lisa").exists()
+
+
+def test_cli_prints_no_delete_note_when_the_live_history_is_still_there(both_folders, monkeypatch):
+    def boom(directory=None, **kwargs):
+        raise vault.MultiFolderError("the live one failed", live_deleted=False)
+
+    monkeypatch.setattr(vault, "delete_vault", boom)
+    code, out = _delete_via_cli(True)
+    assert code == 1 and vault.DELETE_NOTE not in out
+
+
+def test_old_history_is_kept_when_told_to_but_temp_and_lock_files_go(both_folders):
+    old = both_folders / "moodcheck"
+    (old / ".history.mcv.abc.tmp").write_bytes(b"z")
+    (old / vault.LOCK_NAME).write_bytes(b"")
+    assert vault.delete_vault(delete_old_history=False) is True
+    assert not (both_folders / "lisa" / "history.lisa").exists()
+    assert sorted(p.name for p in old.iterdir()) == ["history.mcv"]
+
+
+def test_a_junction_is_not_followed(both_folders, monkeypatch):
+    """Windows directory junctions are not symbolic links; ``is_junction`` finds them."""
+    bad = {both_folders / "moodcheck"}
+    monkeypatch.setattr(Path, "is_junction", lambda self: self in bad, raising=False)
+    assert vault.other_default_dir() is None
+    bad.add(both_folders / "lisa")
+    with pytest.raises(vault.VaultLocationError):
+        vault.delete_vault(both_folders / "lisa")
+    assert (both_folders / "lisa" / "history.lisa").exists()
+
+
 # --- reminders ------------------------------------------------------------------------
 
 

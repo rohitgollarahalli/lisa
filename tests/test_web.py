@@ -597,11 +597,11 @@ def test_delete_message_mentions_the_old_folder_when_it_was_cleaned(
     monkeypatch.delenv("MOODCHECK_DATA_DIR", raising=False)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     make_history(fast_kdf, tmp_path / "lisa")
-    (tmp_path / "moodcheck").mkdir(mode=0o700)
-    (tmp_path / "moodcheck" / "history.mcv").write_bytes(b"old")
+    _old_history(fast_kdf, tmp_path)
     at = start("History")
     at.text_input[0].set_value(PASSPHRASE)
     button(at, "Unlock").click().run()
+    at.text_input(key="delete-old-pass").set_value(OLD_PASSPHRASE)
     at.text_input(key="delete-confirm").set_value("DELETE")
     button(at, "Delete my history").click().run()
     assert not (tmp_path / "moodcheck" / "history.mcv").exists()
@@ -613,8 +613,7 @@ def _unlocked_with_old_folder(fast_kdf, tmp_path, monkeypatch):
     monkeypatch.delenv("MOODCHECK_DATA_DIR", raising=False)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     make_history(fast_kdf, tmp_path / "lisa")
-    (tmp_path / "moodcheck").mkdir(mode=0o700)
-    (tmp_path / "moodcheck" / "history.mcv").write_bytes(b"old")
+    _old_history(fast_kdf, tmp_path)
     at = start("History")
     at.text_input[0].set_value(PASSPHRASE)
     button(at, "Unlock").click().run()
@@ -646,10 +645,77 @@ def test_partial_delete_message_names_the_old_folder_that_was_cleaned(
 ):
     at = _unlocked_with_old_folder(fast_kdf, tmp_path, monkeypatch)
     (tmp_path / "lisa" / ".history.lisa.dir.tmp").mkdir()  # odd entry: it stays, history goes
+    at.text_input(key="delete-old-pass").set_value(OLD_PASSPHRASE)
     at.text_input(key="delete-confirm").set_value("DELETE")
     button(at, "Delete my history").click().run()
     assert not (tmp_path / "moodcheck" / "history.mcv").exists()
     assert any(str(tmp_path / "moodcheck") in unescape(w.value) for w in at.warning)
+
+
+OLD_PASSPHRASE = "another long passphrase"
+
+
+def _old_history(fast_kdf, tmp_path):
+    """moodcheck/history.mcv: a real history under a different passphrase, plus stray files."""
+    old = tmp_path / "moodcheck"
+    vault.Vault.create(OLD_PASSPHRASE, old, fast_kdf).add(MEASURES["phq9"].score([1] * 9, 0))
+    (old / "history.lisa").rename(old / "history.mcv")
+    (old / ".history.mcv.abc.tmp").write_bytes(b"z")
+
+
+def _delete_with_old(fast_kdf, tmp_path, monkeypatch, old_pass):
+    monkeypatch.delenv("LISA_DATA_DIR", raising=False)
+    monkeypatch.delenv("MOODCHECK_DATA_DIR", raising=False)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    make_history(fast_kdf, tmp_path / "lisa")
+    _old_history(fast_kdf, tmp_path)
+    at = start("History")
+    at.text_input[0].set_value(PASSPHRASE)
+    button(at, "Unlock").click().run()
+    if old_pass is not None:
+        at.text_input(key="delete-old-pass").set_value(old_pass)
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    return at
+
+
+def test_old_history_with_another_passphrase_is_kept_and_reported(fast_kdf, tmp_path, monkeypatch):
+    at = _delete_with_old(fast_kdf, tmp_path, monkeypatch, None)
+    old = tmp_path / "moodcheck"
+    assert not (tmp_path / "lisa" / "history.lisa").exists()
+    assert (old / "history.mcv").exists()  # not deleted on the strength of another passphrase
+    assert not (old / ".history.mcv.abc.tmp").exists()  # stray files need no passphrase
+    texts = [unescape(w.value) for w in at.warning]
+    assert any(
+        str(old) in t and "older history remains" in t and "lisa history delete" in t for t in texts
+    )
+
+
+def test_old_history_with_a_wrong_passphrase_is_kept(fast_kdf, tmp_path, monkeypatch):
+    _delete_with_old(fast_kdf, tmp_path, monkeypatch, "not the old passphrase")
+    assert (tmp_path / "moodcheck" / "history.mcv").exists()
+
+
+def test_old_history_is_deleted_when_its_own_passphrase_is_typed(fast_kdf, tmp_path, monkeypatch):
+    at = _delete_with_old(fast_kdf, tmp_path, monkeypatch, OLD_PASSPHRASE)
+    assert not (tmp_path / "moodcheck" / "history.mcv").exists()
+    assert any(str(tmp_path / "moodcheck") in unescape(s.value) for s in at.success)
+
+
+def test_a_failed_live_delete_relocks_the_session(fast_kdf, isolated_data_dir, monkeypatch):
+    def boom(*args, **kwargs):
+        raise vault.MultiFolderError("lisa could not be cleaned", live_deleted=False)
+
+    make_history(fast_kdf, isolated_data_dir)
+    at = start("History")
+    at.text_input[0].set_value(PASSPHRASE)
+    button(at, "Unlock").click().run()
+    monkeypatch.setattr(vault, "delete_vault", boom)
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    assert "vault" not in at.session_state  # the file may already be overwritten
+    assert not any("Deleted." in unescape(s.value) for s in at.success)
+    assert any("lisa could not be cleaned" in unescape(e.value) for e in at.error)
 
 
 def test_delete_while_unlocked_needs_no_second_passphrase(fast_kdf, isolated_data_dir):

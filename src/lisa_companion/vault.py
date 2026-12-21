@@ -951,6 +951,21 @@ def _still_there(problems: list[str]) -> str:
     return f"{message}: {'; '.join(problems)}" if problems else message
 
 
+def _is_link(path: Path) -> bool:
+    """A symbolic link or, on Windows, a directory junction (which ``is_symlink`` misses)."""
+    if path.is_symlink():
+        return True
+    is_junction = getattr(path, "is_junction", None)  # Python 3.12+
+    if is_junction is not None:
+        return bool(is_junction())
+    if sys.platform == "win32":
+        try:
+            return os.path.realpath(path) != os.path.join(os.path.realpath(path.parent), path.name)
+        except (OSError, ValueError):
+            return False
+    return False
+
+
 def other_default_dir() -> Path | None:
     """The other default data folder (``lisa`` or the old ``moodcheck``) next to the live one.
 
@@ -965,10 +980,10 @@ def other_default_dir() -> Path | None:
     if live.name not in names:
         return None
     other = live.with_name(names[live.name])
-    return other if other.is_dir() and not other.is_symlink() else None
+    return other if other.is_dir() and not _is_link(other) else None
 
 
-def delete_vault(directory: Path | None = None) -> bool:
+def delete_vault(directory: Path | None = None, *, delete_old_history: bool = True) -> bool:
     """Overwrite the history file (and stale temp files) once with random bytes, unlink them.
 
     Also removes the lock file, and the directory if it is named ``lisa`` and empty.
@@ -976,10 +991,12 @@ def delete_vault(directory: Path | None = None) -> bool:
     ``VaultError`` if the file is still there afterwards. See ``DELETE_NOTE`` for what this
     cannot guarantee.
 
-    With no ``directory`` (the default location), the old ``moodcheck`` folder next to the
-    ``lisa`` one is emptied too, so a history left there cannot become the live one. Both
-    folders are always tried; if one fails, the other is still deleted and the first
-    error is raised at the end.
+    With no ``directory`` (the default location), the other default folder (the old
+    ``moodcheck`` one, or ``lisa``) is emptied too, and first, so a half-done delete never
+    leaves the old history as the only one. Both folders are always tried; if one fails,
+    the other is still deleted and the errors are raised together at the end. With
+    ``delete_old_history=False`` the other folder keeps its history file (a caller that could
+    not prove the passphrase for it); its temp copies and lock file still go.
     """
     if directory is not None:
         return _delete_in(directory)
@@ -988,7 +1005,7 @@ def delete_vault(directory: Path | None = None) -> bool:
         other = other_default_dir()
     except OSError:
         other = None
-    folders = (live, other) if other else (live,)
+    folders = (other, live) if other else (live,)
     deleted = False
     errors: list[tuple[Path, VaultError]] = []
     unreadable: list[tuple[Path, OSError]] = []
@@ -1001,7 +1018,7 @@ def delete_vault(directory: Path | None = None) -> bool:
                 except OSError as exc:  # cannot tell what is in it: say so, do not guess
                     unreadable.append((folder, exc))
                     continue
-            if _delete_in(folder):
+            if _delete_in(folder, keep_history=folder != live and not delete_old_history):
                 deleted = True
                 cleaned.append(folder)
         except VaultError as exc:
@@ -1016,13 +1033,13 @@ def delete_vault(directory: Path | None = None) -> bool:
 class MultiFolderError(VaultError):
     """The live folder and the old one were both handled and at least one could not be.
 
-    ``deleted`` is True when a history was removed from some folder, so a caller must not
-    tell the user that nothing was deleted.
+    ``live_deleted`` is True when the history of the folder in use was removed (even if a
+    leftover stayed), False when it is still on disk: callers use it to word what they say.
     """
 
-    def __init__(self, message: str, deleted: bool) -> None:
+    def __init__(self, message: str, live_deleted: bool) -> None:
         super().__init__(message)
-        self.deleted = deleted
+        self.live_deleted = live_deleted
 
 
 def _combined_error(
@@ -1048,20 +1065,24 @@ def _combined_error(
     if not unreadable and all(isinstance(exc, PartialDeleteError) for _, exc in errors):
         return PartialDeleteError(text)
     # A partly failed live folder still had its history removed.
-    deleted = bool(cleaned) or any(isinstance(exc, PartialDeleteError) for _, exc in errors)
-    return MultiFolderError(text, deleted)
+    live_deleted = live in cleaned or any(
+        folder == live and isinstance(exc, PartialDeleteError) for folder, exc in errors
+    )
+    return MultiFolderError(text, live_deleted)
 
 
-def _delete_in(directory: Path) -> bool:
+def _delete_in(directory: Path, keep_history: bool = False) -> bool:
     paths = [directory / FILE_NAME, directory / LEGACY_FILE_NAME]  # both, so none is left behind
     try:
-        if directory.is_symlink():
+        if _is_link(directory):
             raise VaultLocationError(f"{directory} is a symbolic link; refusing to use it")
         for path in paths:
             if path.is_symlink():
                 raise VaultLocationError(f"{path} is a symbolic link; refusing to use it")
         owned = owned_files(directory)
         present = [p for p in owned if p.name in (FILE_NAME, LEGACY_FILE_NAME)]
+        if keep_history:
+            present = []
         stale = [p for p in owned if p.name not in OWNED_FILE_NAMES]
         if not present and not stale:
             return False
@@ -1078,7 +1099,7 @@ def _delete_in(directory: Path) -> bool:
                 _remove_lock_and_directory(directory)
             except OSError as exc:
                 problems.append(f"cannot remove {LOCK_NAME}: {_why(exc)}")
-        if any(path.exists() or path.is_symlink() for path in paths):
+        if not keep_history and any(path.exists() or path.is_symlink() for path in paths):
             raise VaultError(_still_there(problems))
         if problems:
             raise PartialDeleteError(

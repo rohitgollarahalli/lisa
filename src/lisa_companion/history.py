@@ -356,7 +356,7 @@ def cmd_delete(
         vault.delete_vault(directory)
     except (vault.PartialDeleteError, vault.MultiFolderError) as exc:
         _err(str(exc))
-        if isinstance(exc, vault.PartialDeleteError) or exc.deleted:
+        if isinstance(exc, vault.PartialDeleteError) or exc.live_deleted:
             write(vault.DELETE_NOTE)
         _note_reminder(write)
         return 1

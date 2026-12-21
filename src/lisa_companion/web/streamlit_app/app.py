@@ -513,6 +513,32 @@ def _other_folder_with_files() -> Path | None:
     return None
 
 
+def _old_history_folder() -> Path | None:
+    """The other default data folder, if it holds a history file of its own."""
+    try:
+        other = vault.other_default_dir()
+        if other is not None and any(
+            p.name in (vault.FILE_NAME, vault.LEGACY_FILE_NAME) for p in vault.owned_files(other)
+        ):
+            return other
+    except OSError:
+        pass
+    return None
+
+
+def _opens(folder: Path, passphrases: list[str]) -> bool:
+    """Whether one of the typed passphrases opens the history in ``folder``."""
+    for passphrase in passphrases:
+        if not passphrase:
+            continue
+        try:
+            vault.Vault.open(passphrase, folder)
+        except (vault.VaultError, OSError):
+            continue
+        return True
+    return False
+
+
 def _delete_history() -> None:
     """Delete the file, but only for someone who has the passphrase: the unlocked history of
     this session (checked against the file once more) or a passphrase typed here."""
@@ -533,16 +559,29 @@ def _delete_history() -> None:
             return
         else:
             vault.Vault.open(str(state["delete-pass"]))
-        also = _other_folder_with_files()
-        deleted, partial = vault.delete_vault(), ""
+        # The old folder can hold a different history with its own passphrase: it is deleted
+        # only if a passphrase typed here opens it. Stray files there need no passphrase.
+        old = _old_history_folder()
+        kept = (
+            old
+            if old is not None
+            and not _opens(
+                old, [str(state.get("delete-pass", "")), str(state.get("delete-old-pass", ""))]
+            )
+            else None
+        )
+        also = _other_folder_with_files() if kept is None else None
+        deleted, partial = vault.delete_vault(delete_old_history=kept is None), ""
     except vault.WrongPassphraseError as exc:
         state.delete_message = ("error", f"{exc}. Not deleted. Your history was not changed.")
         return
     except vault.PartialDeleteError as exc:
         deleted, partial = True, str(exc)
     except vault.MultiFolderError as exc:
-        if not exc.deleted:
-            state.delete_message = ("error", f"{exc}. Nothing was deleted.")
+        if not exc.live_deleted:
+            # The file in use may already be overwritten: forget the unlocked copy.
+            text = _relock(exc) if state.get("vault") is not None else f"{exc}."
+            state.delete_message = ("error", f"{text} Your history in use was not deleted.")
             return
         deleted, partial = True, str(exc)  # the live history is gone: forget it like a delete
     except vault.VaultError as exc:
@@ -554,14 +593,23 @@ def _delete_history() -> None:
         state.pop(key, None)
     state["delete-confirm"] = ""
     state["delete-pass"] = ""
+    state["delete-old-pass"] = ""
     if deleted:
         text = "Deleted. " + vault.DELETE_NOTE
         if also is not None and not partial:
             text += f" The Lisa files in the other default folder, {also}, were deleted too."
+        if kept is not None:
+            text += (
+                f" An older history remains in {kept}, with its own passphrase. Type that "
+                "passphrase in the box above and delete again, or run `lisa history delete` "
+                "in a terminal."
+            )
         note = remind.leftover_note()
         text += " " + note if note else ""
         if partial:
             state.delete_message = ("warning", f"{partial}. {text}")
+        elif kept is not None:
+            state.delete_message = ("warning", text)
         else:
             state.delete_message = ("success", text)
     else:
@@ -675,6 +723,12 @@ def history_page(country: str) -> None:
     )
     if opened is None:
         st.text_input("History passphrase (needed to delete)", type="password", key="delete-pass")
+    if _old_history_folder() is not None:
+        st.text_input(
+            "Passphrase of the older history in the other folder (only if it differs)",
+            type="password",
+            key="delete-old-pass",
+        )
     st.text_input(f"Type {DELETE_WORD} to confirm", key="delete-confirm")
     st.button("Delete my history", on_click=_delete_history)
 

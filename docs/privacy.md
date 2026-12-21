@@ -106,7 +106,7 @@ unprivileged user namespaces).
   deprecation warning, when `LISA_DATA_DIR` is not set. If no `lisa` data directory exists but
   a `moodcheck` one does, Lisa keeps using it, and a `history.mcv` file in it is opened as
   before. Nothing is moved for you; to switch, move the file to `lisa/history.lisa`. `lisa history delete`
-  removes the history in both folders.
+  removes the history in both folders (see "Delete everything").
 - Cache directory (research models): `$XDG_CACHE_HOME/lisa` or `~/.cache/lisa`
   (`%LOCALAPPDATA%\lisa` on Windows).
 - Files inside the data directory, and only these: `history.lisa` (the history and the safety
@@ -187,10 +187,21 @@ links and `..`) and ask you to choose another place, such as your home folder. K
 files elsewhere and delete them yourself, as above.
 
 If you used moodcheck before, an old `moodcheck` data folder may sit next to the `lisa` one.
-When Lisa uses the default location, `history delete` (and the web app's delete button) empties
-both: it removes `history.mcv`, its temp copies and its lock file there as well, and the
-folder if nothing else is in it. Files that are not Lisa's are never touched. If you chose the
-folder yourself with `LISA_DATA_DIR` or `MOODCHECK_DATA_DIR`, only that folder is cleaned.
+When Lisa uses the default location, `lisa history delete` empties both: the old folder first,
+then the one in use, so a half-finished delete cannot leave the old history as the only one. It
+removes `history.mcv`, its temp copies and its lock file there as well, and the folder if nothing
+else is in it. The command needs no passphrase and its confirmation names the other folder when
+it holds Lisa files. Files that are not Lisa's are never touched, and a folder you chose with
+`LISA_DATA_DIR` or `MOODCHECK_DATA_DIR` is cleaned alone. If a folder cannot be read or cleaned,
+the other one is still deleted, the command exits with an error and says what happened to each
+folder (an unreadable folder is reported as not checked).
+
+The web app's delete button asks for the passphrase of the history in use. The old folder can
+hold a different history with its own passphrase, so the web app deletes that history only if a
+passphrase typed on the page opens it (the page shows a second box when such a history exists).
+Otherwise it leaves that history, still removes the folder's temp and lock files, and says that
+an older history remains there and how to remove it: type its passphrase and delete again, or run
+`lisa history delete` in a terminal.
 `history delete` overwrites the file once with random bytes, flushes it to disk, removes
 it, and removes the directory if it is empty. That does not guarantee the old bytes are
 gone: every save writes a new file, so blocks of earlier versions can stay on disk until the
