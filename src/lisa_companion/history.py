@@ -309,21 +309,30 @@ def cmd_delete(
     try:
         folder = directory or vault.default_data_dir()
         path = folder / vault.history_file_name(folder)
-        if not Vault.exists(folder):
+        live = Vault.exists(folder)
+        # The other default folder (old moodcheck / new lisa) is emptied too; a lone lock
+        # file there is not a history, as in ``delete_vault``.
+        other = vault.other_default_dir() if directory is None else None
+        other_files = (
+            [p for p in vault.owned_files(other) if p.name != vault.LOCK_NAME] if other else []
+        )
+        if not live and not other_files:
             write("No saved history to delete.")
             _note_reminder(write)
             return 0
-    except VaultError as exc:
+    except (VaultError, OSError) as exc:
         _err(str(exc))
         return 1
     if not yes:
-        write(
-            f"This permanently deletes your saved history ({path}), and a safety plan if you "
-            "saved one in it. To remove only the plan, use: lisa safety-plan delete"
-        )
-        old = vault.other_default_dir() if directory is None else None
-        if old is not None and vault.owned_files(old):
-            write(f"It also deletes the Lisa files in the other default folder, {old}.")
+        if live:
+            write(
+                f"This permanently deletes your saved history ({path}), and a safety plan if "
+                "you saved one in it. To remove only the plan, use: lisa safety-plan delete"
+            )
+        if other_files:
+            names = ", ".join(p.name for p in other_files)
+            lead = "It also deletes" if live else "This permanently deletes"
+            write(f"{lead} these Lisa files in the other default folder, {other}: {names}")
         try:
             typed = read("Type DELETE to confirm: ")
         except (EOFError, KeyboardInterrupt):
@@ -342,7 +351,7 @@ def cmd_delete(
     except VaultError as exc:
         _err(str(exc))
         return 1
-    write("Deleted.")
+    write("Deleted." if live else f"Deleted the Lisa files in {other}.")
     write(vault.DELETE_NOTE)
     _note_reminder(write)
     return 0

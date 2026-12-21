@@ -274,6 +274,63 @@ def test_cli_delete_prompt_names_the_old_folder(both_folders, capsys):
     assert not (both_folders / "moodcheck" / "history.mcv").exists()
 
 
+def _delete_via_cli(yes, typed="DELETE"):
+    from lisa_companion import history
+
+    lines: list[str] = []
+    code = history.cmd_delete(yes, read=lambda _: typed, write=lines.append)
+    return code, "\n".join(lines)
+
+
+def test_live_has_no_history_but_old_folder_has_a_real_one(both_folders):
+    """The folder in use is empty; the old folder holds a history file under a Lisa name."""
+    (both_folders / "lisa" / "history.lisa").unlink()
+    (both_folders / "moodcheck" / "history.mcv").unlink()
+    (both_folders / "moodcheck" / "history.lisa").write_bytes(b"y")
+    assert vault.default_data_dir() == both_folders / "lisa"
+    assert not Vault.exists(both_folders / "lisa")
+    for yes in (True, False):
+        (both_folders / "moodcheck").mkdir(exist_ok=True, mode=0o700)  # delete removes it
+        (both_folders / "moodcheck" / "history.lisa").write_bytes(b"y")
+        code, out = _delete_via_cli(yes)
+        assert code == 0
+        assert not (both_folders / "moodcheck" / "history.lisa").exists()
+        assert "No saved history" not in out
+        assert "Deleted" in out and str(both_folders / "moodcheck") in out
+        if not yes:
+            assert "permanently deletes" in out
+
+
+def test_live_empty_and_old_folder_with_only_temp_copies(both_folders):
+    (both_folders / "lisa" / "history.lisa").unlink()
+    (both_folders / "moodcheck" / "history.mcv").unlink()
+    for yes in (True, False):
+        (both_folders / "moodcheck").mkdir(exist_ok=True, mode=0o700)
+        tmp = both_folders / "moodcheck" / ".history.mcv.abc.tmp"
+        tmp.write_bytes(b"z")
+        code, out = _delete_via_cli(yes)
+        assert code == 0 and not tmp.exists()
+        assert "No saved history" not in out and "Deleted" in out
+        assert str(both_folders / "moodcheck") in out
+
+
+def test_nothing_anywhere_still_says_no_saved_history(both_folders):
+    (both_folders / "lisa" / "history.lisa").unlink()
+    (both_folders / "moodcheck" / "history.mcv").unlink()
+    (both_folders / "moodcheck" / vault.LOCK_NAME).write_bytes(b"")  # a lock alone is not history
+    code, out = _delete_via_cli(True)
+    assert code == 0 and "No saved history to delete." in out
+
+
+def test_declining_the_prompt_keeps_the_old_folder(both_folders):
+    (both_folders / "lisa" / "history.lisa").unlink()
+    (both_folders / "moodcheck" / "history.mcv").unlink()
+    (both_folders / "moodcheck" / ".history.mcv.abc.tmp").write_bytes(b"z")
+    code, out = _delete_via_cli(False, typed="no")
+    assert code == 1 and "Not deleted." in out
+    assert (both_folders / "moodcheck" / ".history.mcv.abc.tmp").exists()
+
+
 # --- reminders ------------------------------------------------------------------------
 
 
