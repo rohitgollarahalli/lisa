@@ -132,7 +132,9 @@ def _screen_text(
 ) -> bool:
     """Run text typed where an answer was expected through the chat's crisis screen. On a
     match, show the same crisis message (country helplines) and return True. Text about being
-    hurt or about to hurt someone shows the danger message and returns False."""
+    hurt or about to hurt someone shows the danger message and returns False.
+
+    No length limit: the whole line is screened, however long it is (#103)."""
     if needs_crisis_reply(raw):
         write("\n" + crisis_message(country, closing=closing) + "\n")
         return True

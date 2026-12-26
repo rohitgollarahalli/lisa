@@ -1023,15 +1023,39 @@ def _deleet(text: str) -> str:
     return re.sub(r"\S+", _deleet_token, text)
 
 
+def _any_reading_matches(text: str, screened: set[str]) -> bool:
+    """Screen each reading of ``text``, as it is and de-leeted, unless it is in ``screened``.
+
+    Most readings of a message are the same text (no digit to de-leet, no look-alike letter),
+    and the patterns give the same answer for the same text, so each one is searched once.
+    """
+    for reading in _readings(text):
+        for candidate in (reading, _deleet(reading)):
+            if candidate not in screened:
+                screened.add(candidate)
+                if _matches(candidate):
+                    return True
+    return False
+
+
 def is_crisis(text: str) -> bool:
-    """Return True if the text contains suicide, self-harm or hopelessness language."""
+    """Return True if the text contains suicide, self-harm or hopelessness language.
+
+    There is no length limit, here or in any caller (#103). The whole text is always read,
+    never a first part and never in pieces: a crisis line at the end of a long message is
+    caught, and a guard that needs the end of the message sees the real end. The time grows in
+    a straight line with the length (well under a second for 50 KB). A caller that has its own
+    limit, like the 2000 characters of the chat, screens the full text first and applies the
+    limit after.
+    """
     norm = _normalise(text)
-    if any(_matches(r) or _matches(_deleet(r)) for r in _readings(norm)):
+    screened: set[str] = set()
+    if _any_reading_matches(norm, screened):
         return True
     # The same look-alike letter, combining mark, star and spaced-letter handling
     # the reply screen uses (#64), as extra variants: "kill m y s e l f", "kіll".
     folded = _reply_prepare(text)
-    return folded != norm and any(_matches(r) or _matches(_deleet(r)) for r in _readings(folded))
+    return folded != norm and _any_reading_matches(folded, screened)
 
 
 # Extra checks for text a language model wrote, on top of ``is_crisis``. The

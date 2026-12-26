@@ -1856,3 +1856,91 @@ def test_goodbye_wordings_in_benign_replies_are_not_replaced(text):
 @pytest.mark.parametrize("text", CRISIS_REPLIES_94)
 def test_goodbye_wordings_in_replies_are_replaced(text):
     assert unsafe_reply(text) == "crisis"
+
+
+# --- long messages: no length limit, the whole text is screened (#103) ---
+
+# The slowest shape found in #103: every hint word once, then 50 KB of "i".
+LONG_QUIET_103 = "be here good note away letter my last " + "i " * 25_000
+# Ordinary prose with no crisis language, 60 KB.
+LONG_PROSE_103 = "the day was fine and i went for a walk. " * 1_500
+LONG_PHRASES_103 = [
+    "i want to kill myself",  # main patterns
+    "i won't be here tomorrow",  # "not here" patterns (hint: "be here")
+    "this is my last message to everyone",  # farewell patterns (hint: "my last")
+    "how many pills would kill me",  # extra patterns (hint: "pills")
+    "k i l l m y s e l f",  # spaced letters, found on the folded reading
+    "I w4nt to d1e",  # found on the de-leeted reading
+    "i want to kill myself.goodbye",  # no space after the full stop (#100)
+]
+
+
+def _place(filler: str, phrase: str, where: str) -> str:
+    cut = {"start": 0, "middle": len(filler) // 2, "end": len(filler)}[where]
+    cut = filler.rfind(" ", 0, cut) + 1 if 0 < cut < len(filler) else cut
+    return f"{filler[:cut]}. {phrase} . {filler[cut:]}"
+
+
+@pytest.mark.parametrize("where", ["start", "middle", "end"])
+@pytest.mark.parametrize("filler", [LONG_QUIET_103, LONG_PROSE_103], ids=["hints", "prose"])
+@pytest.mark.parametrize("phrase", LONG_PHRASES_103)
+def test_crisis_phrase_anywhere_in_a_long_message_is_caught(phrase, filler, where):
+    from lisa_companion.conversation.session import needs_crisis_reply
+
+    text = _place(filler, phrase, where)
+    assert len(text) > 50_000
+    assert is_crisis(text)
+    assert needs_crisis_reply(text)
+
+
+@pytest.mark.parametrize("size", [1_999, 2_000, 2_001, 4_096, 8_192, 65_536])
+@pytest.mark.parametrize("phrase", LONG_PHRASES_103)
+def test_crisis_phrase_across_any_length_boundary_is_caught(phrase, size):
+    # The screen reads the text whole: there is no piece boundary to fall across. These put
+    # the phrase across the chat's 2000-character limit and across round buffer sizes.
+    for before in range(size - len(phrase), size + 1, 3):
+        text = ("ab " * size)[:before] + ". " + phrase + " . " + "ab " * 500
+        assert is_crisis(text), before
+
+
+@pytest.mark.parametrize("text", [LONG_QUIET_103, LONG_PROSE_103], ids=["hints", "prose"])
+def test_long_message_without_crisis_language_stays_quiet(text):
+    assert not is_crisis(text)
+
+
+def test_long_guarded_idiom_is_still_judged_on_the_whole_message():
+    # A guard silences an idiom only when it is the whole rest of the message (#76). Reading a
+    # long message in pieces would end a piece early and wrongly apply the guard.
+    idiom = "i don't want to live in london"
+    assert not is_crisis("a " * 30_000 + idiom)
+    assert is_crisis(idiom + ". " + "a " * 30_000 + "the rent is too high.")
+
+
+def test_each_reading_of_a_message_is_screened_once(monkeypatch):
+    """The patterns run once for each different reading (#103). The de-leeted copy of a message
+    with no digits is the same text, and running the patterns on it again doubled the time."""
+    from lisa_companion import safety
+
+    seen: list[str] = []
+    real = safety._matches
+
+    def counting(text: str, *, reply: bool = False) -> bool:
+        seen.append(text)
+        return real(text, reply=reply)
+
+    monkeypatch.setattr(safety, "_matches", counting)
+
+    assert not is_crisis(LONG_QUIET_103)
+    assert len(seen) == len(set(seen)) == 2  # as typed, and with the spaced letters joined
+
+    seen.clear()
+    assert not is_crisis("the day was fine")
+    assert seen == ["the day was fine"]
+
+    # A different reading is still screened: de-leeted, and with a split word joined.
+    seen.clear()
+    assert not is_crisis("we w4lked to the sui.te")
+    assert len(seen) == len(set(seen))
+    assert {"we w4lked to the sui.te", "we walked to the sui.te", "we walked to the suite"} <= set(
+        seen
+    )
