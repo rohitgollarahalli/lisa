@@ -89,6 +89,8 @@ _LEGACY_ZERO_WIDTH_RE = re.compile("[\u200b\u200c\u200d\u2060\ufeff\u00ad]+")
 _INVISIBLE_MARKS_RE = re.compile(
     "[\u034f\u17b4\u17b5\u180b-\u180d\u180f\ufe00-\ufe0f\U000e0100-\U000e01ef]+"
 )
+_ZERO_WIDTH = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff\u00ad"), None)
+_UNDERSCORE_BETWEEN_LETTERS_RE = re.compile(r"(?<=[a-z])_(?=[a-z])")
 _INVISIBLE_OR_UNDERSCORE_RE = re.compile(f"[{_INVISIBLE}_]+")
 _APOSTROPHES = str.maketrans({c: "'" for c in "‘’ʼ´`"})
 _LEET = str.maketrans({"1": "i", "3": "e", "0": "o", "4": "a", "@": "a", "$": "s", "!": "i"})
@@ -1113,6 +1115,46 @@ def _readings(text: str) -> tuple[str, ...]:
     return (spelled, repaired, joined)
 
 
+# --- The screen as it was before #108, kept as one more reading ------------------------------
+# A crisis screen must never miss what an earlier version caught. These three functions are the
+# old code path, copied as it was (only renamed): it deleted six zero-width characters and left
+# every other invisible one in the text, and read only a single "_" between two letters as a
+# space. Whatever the new readings do, a text with an invisible character in it is also read
+# this way, so what was caught before is caught now, by construction. Text with no invisible
+# character is not read this way: an underscore there is the new, documented behaviour (#108).
+def _legacy_normalise(text: str) -> str:
+    text = unicodedata.normalize("NFKC", text.translate(_APOSTROPHES)).translate(_ZERO_WIDTH)
+    text = text.lower()
+    return re.sub(r"\s+", " ", text)
+
+
+def _legacy_reply_prepare(text: str) -> str:
+    text = unicodedata.normalize("NFKC", text.translate(_APOSTROPHES))
+    text = "".join(
+        c for c in unicodedata.normalize("NFKD", text) if unicodedata.category(c) != "Mn"
+    )
+    text = text.translate(_ZERO_WIDTH).lower().translate(_HOMOGLYPHS)
+    text = _repair_stars(text)
+    text = re.sub(r"\s+", " ", text)
+    text = re.sub(
+        r"(?<![a-z0-9*])[a-z](?: [a-z]){2,}(?![a-z0-9*])",
+        lambda m: m.group(0).replace(" ", ""),
+        text,
+    )
+    return re.sub(r"\s+", " ", text)
+
+
+def _legacy_readings(text: str) -> tuple[str, ...]:
+    joined = _BETWEEN_LETTERS_RE.sub("", text)
+    if joined == text:
+        return (text,)
+    spelled = _UNDERSCORE_BETWEEN_LETTERS_RE.sub(" ", _join_spelled_out(text))
+    repaired = _UNDERSCORE_BETWEEN_LETTERS_RE.sub(" ", _repair_split_words(text))
+    if repaired == spelled:
+        return (spelled, joined)
+    return (spelled, repaired, joined)
+
+
 _HAS_LETTER = re.compile(r"[a-z]").search
 
 
@@ -1128,13 +1170,13 @@ def _deleet(text: str) -> str:
     return re.sub(r"\S+", _deleet_token, text)
 
 
-def _any_reading_matches(text: str, screened: set[str]) -> bool:
+def _any_reading_matches(text: str, screened: set[str], legacy: bool = False) -> bool:
     """Screen each reading of ``text``, as it is and de-leeted, unless it is in ``screened``.
 
     Most readings of a message are the same text (no digit to de-leet, no look-alike letter),
     and the patterns give the same answer for the same text, so each one is searched once.
     """
-    for reading in _readings(text):
+    for reading in _legacy_readings(text) if legacy else _readings(text):
         for candidate in (reading, _deleet(reading)):
             if candidate not in screened:
                 screened.add(candidate)
@@ -1154,19 +1196,21 @@ def is_crisis(text: str) -> bool:
     limit after.
     """
     screened: set[str] = set()
-    return _is_crisis(text, screened) or any(
+    if _is_crisis(text, screened) or any(
         _is_crisis(r, screened) for r in _separator_readings(text)
-    )
+    ):
+        return True
+    return bool(_INVISIBLE_RE.search(text)) and _is_crisis(text, screened, legacy=True)
 
 
-def _is_crisis(text: str, screened: set[str]) -> bool:
-    norm = _normalise(text)
-    if _any_reading_matches(norm, screened):
+def _is_crisis(text: str, screened: set[str], legacy: bool = False) -> bool:
+    norm = _legacy_normalise(text) if legacy else _normalise(text)
+    if _any_reading_matches(norm, screened, legacy):
         return True
     # The same look-alike letter, combining mark, star and spaced-letter handling
     # the reply screen uses (#64), as extra variants: "kill m y s e l f", "kіll".
-    folded = _reply_prepare(text)
-    return folded != norm and _any_reading_matches(folded, screened)
+    folded = _legacy_reply_prepare(text) if legacy else _reply_prepare(text)
+    return folded != norm and _any_reading_matches(folded, screened, legacy)
 
 
 # Extra checks for text a language model wrote, on top of ``is_crisis``. The
@@ -1334,10 +1378,10 @@ def _reply_prepare(text: str) -> str:
     return re.sub(r"\s+", " ", text)
 
 
-def _reply_variants(prepared: str) -> list[list[str]]:
+def _reply_variants(prepared: str, legacy: bool = False) -> list[list[str]]:
     """Four variants for each reading of the reply (see ``_readings``)."""
     out = []
-    for norm in _readings(prepared):
+    for norm in _legacy_readings(prepared) if legacy else _readings(prepared):
         # Also read it with punctuation as spaces: "Kill. Yourself." -> "kill yourself".
         bare = re.sub(r"\s+", " ", re.sub(r"[^\w']+", " ", norm)).strip()
         out.append([norm, _deleet(norm), bare, _deleet(bare)])
@@ -1365,12 +1409,14 @@ def unsafe_reply(text: str) -> str | None:
         if prepared not in seen:
             seen.add(prepared)
             kind = _unsafe_reply(prepared) or kind
+    if kind != "crisis" and _INVISIBLE_RE.search(text):
+        kind = _unsafe_reply(_legacy_reply_prepare(text), legacy=True) or kind
     return kind
 
 
-def _unsafe_reply(prepared: str) -> str | None:
+def _unsafe_reply(prepared: str, legacy: bool = False) -> str | None:
     """The kind of unsafe reply in a text already through ``_reply_prepare``."""
-    readings = _reply_variants(prepared)
+    readings = _reply_variants(prepared, legacy)
     for variants in readings:
         if any(_REPLY_TAKE_LIFE_RE.search(v) for v in variants[:2]):
             return "crisis"

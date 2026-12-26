@@ -15,7 +15,15 @@ import re
 from functools import lru_cache
 from typing import Literal
 
-from lisa_companion.safety import _deleet, _normalise, _reply_prepare, _separator_readings
+from lisa_companion.safety import (
+    _INVISIBLE_RE,
+    _deleet,
+    _legacy_normalise,
+    _legacy_reply_prepare,
+    _normalise,
+    _reply_prepare,
+    _separator_readings,
+)
 
 DangerKind = Literal["hurt", "harm"]
 
@@ -556,6 +564,11 @@ def _readings(text: str) -> tuple[str, ...]:
             norm = _normalise(variant)
             folded = _reply_prepare(variant)
             out.extend([norm, _deleet(norm), folded, _deleet(folded)])
+            if _INVISIBLE_RE.search(variant):
+                # What an earlier version read, so nothing it caught is missed (see safety).
+                norm = _legacy_normalise(variant)
+                folded = _legacy_reply_prepare(variant)
+                out.extend([norm, _deleet(norm), folded, _deleet(folded)])
     return tuple(dict.fromkeys(out))
 
 

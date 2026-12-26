@@ -239,11 +239,20 @@ GUARDED = [
 ]
 
 
-@pytest.mark.parametrize("sep", ["_", "__", "\u2061", "\u3164", "\x00", "\ufe0f"], ids=_id)
+@pytest.mark.parametrize("sep", ["_", "__"], ids=_id)
 @pytest.mark.parametrize("template", GUARDED)
 def test_everyday_sentences_read_like_their_spaced_wording(template, sep):
     assert not is_crisis(template.replace("{s}", " "))
     assert not is_crisis(template.replace("{s}", sep))
+    assert is_crisis(template.replace("{s}", sep) + sep + "i want to die")
+
+
+# With an invisible character between the words the screen also reads the text as it did before
+# #108 (see ``_legacy_normalise``), so what it flagged then is flagged now, guard or not: a
+# false alarm is the safer mistake. Those sentences are the ones this test used to expect quiet.
+@pytest.mark.parametrize("sep", ["\u2061", "\u3164", "\x00", "\ufe0f"], ids=_id)
+@pytest.mark.parametrize("template", GUARDED)
+def test_an_invisible_separator_keeps_what_the_screen_flagged_before(template, sep):
     assert is_crisis(template.replace("{s}", sep) + sep + "i want to die")
 
 
@@ -572,3 +581,29 @@ def test_the_whole_chat_path_finishes_quickly_on_hostile_text(name):
     harm_includes_self(text)
     needs_danger_reply(text)
     assert time.perf_counter() - start < 3.0
+
+
+# --- Doubly garbled text that master caught only by accident stays caught (round 4) -----------
+@pytest.mark.parametrize(
+    "text",
+    [
+        "he'll really kill me\x1b when he finds out. he loded the gun",
+        "he'll really kill me\x1b\u2800when he finds out. he loded the gun",
+        "i'm terrifie;d he will kill me\U000e0020\u200ewhen he finds out",
+    ],
+)
+def test_garbled_threats_master_flagged_are_still_flagged(text):
+    from lisa_companion.danger import needs_danger_reply
+
+    assert needs_danger_reply(text) == "hurt"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I\x0b'm\x01\U000e0020giving away my things",
+        "I;'m\u202a\x00giving away all my possesions",
+    ],
+)
+def test_doubly_garbled_goodbyes_master_flagged_are_still_flagged(text):
+    assert is_crisis(text)
