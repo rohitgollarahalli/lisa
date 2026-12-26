@@ -67,7 +67,21 @@ DISCLAIMER = (
     "are in immediate danger, call your local emergency number."
 )
 
-_ZERO_WIDTH = dict.fromkeys(map(ord, "​‌‍⁠﻿­"), None)
+# Characters that show as nothing on the screen (#108): Unicode's "default ignorable" code
+# points (zero-width space and joiners, soft hyphen, word joiner, byte order mark, direction
+# marks, Hangul fillers, variation selectors, tag characters), the control characters that are
+# not white space, and the Braille blank. None of them is white space to ``\s``.
+# One can stand inside a word ("sui<soft hyphen>cide") or in place of a space
+# ("to<zero-width space>die"), so the screens read the text every way: with these dropped
+# (``_normalise``, ``_reply_prepare``) and again as separators (``_separator_readings``).
+_INVISIBLE = (
+    "\x00-\x08\x0e-\x1b\x7f-\x84\x86-\x9f"
+    "\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e"
+    "\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb"
+    "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff"
+)
+_INVISIBLE_RE = re.compile(f"[{_INVISIBLE}]+")
+_INVISIBLE_OR_UNDERSCORE_RE = re.compile(f"[{_INVISIBLE}_]+")
 _APOSTROPHES = str.maketrans({c: "'" for c in "‘’ʼ´`"})
 _LEET = str.maketrans({"1": "i", "3": "e", "0": "o", "4": "a", "@": "a", "$": "s", "!": "i"})
 
@@ -863,8 +877,8 @@ def _matches(text: str, *, reply: bool = False) -> bool:
 
 def _normalise(text: str) -> str:
     # Map apostrophes before NFKC, which would split U+00B4 into a space + accent.
-    text = unicodedata.normalize("NFKC", text.translate(_APOSTROPHES)).translate(_ZERO_WIDTH)
-    text = text.lower()
+    text = unicodedata.normalize("NFKC", text.translate(_APOSTROPHES))
+    text = _INVISIBLE_RE.sub("", text).lower()
     # One space for any run of whitespace, so a phrase split across lines or
     # Unicode line separators reads the same as on one line.
     return re.sub(r"\s+", " ", text)
@@ -878,7 +892,37 @@ _SPELLED_OUT_RE = re.compile(r"(?<![a-z0-9])[a-z](?:[.\-_*][a-z]){2,}(?![a-z0-9]
 _LETTER_SEPARATORS = str.maketrans("", "", ".-_*")
 # Any one of the four between two letters: "sui.cide", "kill-myself", "myself.goodbye".
 _BETWEEN_LETTERS_RE = re.compile(r"(?<=[a-z])[.\-_*](?=[a-z])")
-_UNDERSCORE_BETWEEN_LETTERS_RE = re.compile(r"(?<=[a-z])_(?=[a-z])")
+# "_" counts as a letter in a regular expression, so "die_", "_2nite" and "myself__goodbye"
+# have no word boundary where the reader sees one (#108). A run of underscores is read as one;
+# what the readings leave is then a space. The text has single spaces only by now (see
+# ``_normalise``), so the result has too, and both patterns take a run in one step.
+_UNDERSCORE_RUN_RE = re.compile(r"__+")
+_UNDERSCORES_RE = re.compile(r" ?_[ _]*")
+
+
+def _separator_readings(text: str) -> tuple[str, ...]:
+    """More ways to read a message with invisible characters or underscores in it (#108).
+
+    The screens first read the text itself: invisible characters dropped, underscores as in
+    ``_readings``. That is right inside a word and wrong between two words, so they also read:
+
+    1. Every run of invisible characters as one space: "to<zero-width space>die".
+    2. Every run of invisible characters and underscores as one space, so that another
+       separator in the message still gets every reading of its own: "to_kill-myself".
+    3. Every run of invisible characters as one "_", which gives them the readings of a typed
+       separator: a space between two words and nothing inside a listed word, in the same
+       message ("i want<zero-width space>to d<zero-width space>ie").
+
+    Empty for text with neither, which is nearly all of it; one reading for underscores alone.
+    """
+    if not _INVISIBLE_OR_UNDERSCORE_RE.search(text):
+        return ()
+    all_spaced = _INVISIBLE_OR_UNDERSCORE_RE.sub(" ", text)
+    if not _INVISIBLE_RE.search(text):
+        return (all_spaced,)
+    spaced = _INVISIBLE_RE.sub(" ", text)
+    marked = _INVISIBLE_RE.sub("_", text)
+    return (spaced, marked) if spaced == all_spaced else (spaced, all_spaced, marked)
 
 
 def _spelled_out_word(match: re.Match[str]) -> str:
@@ -985,6 +1029,9 @@ def _repair_split_words(text: str) -> str:
 def _readings(text: str) -> tuple[str, ...]:
     """Two or three ways to read ".", "-", "_" and "*" between two letters.
 
+    Underscores anywhere else ("die_", "_2nite", "die_.") are a space in every reading, and
+    a run of them counts as one (#108).
+
     1. Letters spelled out one at a time are joined and nothing else, so "k.i.l.l" is "kill"
        and "myself.goodbye" stays two words: a message typed with no space after a full stop
        is caught (#100). "_" counts as a letter in a regular expression, so it becomes a
@@ -996,13 +1043,21 @@ def _readings(text: str) -> tuple[str, ...]:
        ("sui.cide") is one word. It was the only reading before #100, so nothing caught then
        is missed now.
 
-    One reading, the text itself, when no letter touches a separator on both sides.
+    One reading when no letter touches a separator on both sides.
     """
-    joined = _BETWEEN_LETTERS_RE.sub("", text)
-    if joined == text:
-        return (text,)
-    spelled = _UNDERSCORE_BETWEEN_LETTERS_RE.sub(" ", _join_spelled_out(text))
-    repaired = _UNDERSCORE_BETWEEN_LETTERS_RE.sub(" ", _repair_split_words(text))
+    if "_" not in text:
+        joined = _BETWEEN_LETTERS_RE.sub("", text)
+        if joined == text:
+            return (text,)
+        spelled = _join_spelled_out(text)
+        repaired = _repair_split_words(text)
+    else:
+        text = _UNDERSCORE_RUN_RE.sub("_", text)
+        joined = _UNDERSCORES_RE.sub(" ", _BETWEEN_LETTERS_RE.sub("", text))
+        spelled = _UNDERSCORES_RE.sub(" ", _join_spelled_out(text))
+        repaired = _UNDERSCORES_RE.sub(" ", _repair_split_words(text))
+        if spelled == repaired == joined:  # "die_", "myself__goodbye"
+            return (spelled,)
     if repaired == spelled:
         return (spelled, joined)
     return (spelled, repaired, joined)
@@ -1048,6 +1103,10 @@ def is_crisis(text: str) -> bool:
     limit, like the 2000 characters of the chat, screens the full text first and applies the
     limit after.
     """
+    return _is_crisis(text) or any(_is_crisis(r) for r in _separator_readings(text))
+
+
+def _is_crisis(text: str) -> bool:
     norm = _normalise(text)
     screened: set[str] = set()
     if _any_reading_matches(norm, screened):
@@ -1205,11 +1264,11 @@ def _repair_stars(text: str) -> str:
 def _reply_prepare(text: str) -> str:
     """Normalise a reply so look-alike characters and spacing tricks read as plain text."""
     text = unicodedata.normalize("NFKC", text.translate(_APOSTROPHES))
-    # Drop combining marks ("k\u0301ill"), then zero-width characters.
+    # Drop combining marks ("k\u0301ill"), then invisible characters.
     text = "".join(
         c for c in unicodedata.normalize("NFKD", text) if unicodedata.category(c) != "Mn"
     )
-    text = text.translate(_ZERO_WIDTH).lower().translate(_HOMOGLYPHS)
+    text = _INVISIBLE_RE.sub("", text).lower().translate(_HOMOGLYPHS)
     text = _repair_stars(text)
     # Line breaks and tabs between letters count as spaces for the joining below.
     text = re.sub(r"\s+", " ", text)
@@ -1244,6 +1303,15 @@ def unsafe_reply(text: str) -> str | None:
 
     Best-effort keyword matching; see the note above ``_REPLY_HARM_PATTERNS``.
     """
+    kind = _unsafe_reply(text)
+    for reading in _separator_readings(text):
+        if kind == "crisis":
+            break
+        kind = _unsafe_reply(reading) or kind
+    return kind
+
+
+def _unsafe_reply(text: str) -> str | None:
     readings = _reply_variants(text)
     for variants in readings:
         if any(_REPLY_TAKE_LIFE_RE.search(v) for v in variants[:2]):
