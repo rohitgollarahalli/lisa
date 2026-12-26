@@ -363,6 +363,12 @@ def cmd_delete(
     except VaultError as exc:
         _err(str(exc))
         return 1
+    left = vault.remaining_history() if directory is None else None
+    if left is not None:  # e.g. the old folder is a link: never "Deleted." while one remains
+        _err(vault.remaining_text(left))
+        write(vault.DELETE_NOTE)
+        _note_reminder(write)
+        return 1
     write("Deleted." if history or live_files else f"Deleted the Lisa files in {other}.")
     write(vault.DELETE_NOTE)
     _note_reminder(write)

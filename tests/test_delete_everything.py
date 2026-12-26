@@ -246,6 +246,25 @@ def test_a_linked_old_folder_is_not_followed_and_lisa_is_still_deleted(both_fold
 
 
 @symlinks
+def test_cli_does_not_say_deleted_while_a_linked_old_folder_still_holds_a_history(
+    both_folders, capsys
+):
+    real = both_folders / "elsewhere"
+    real.mkdir()
+    (both_folders / "moodcheck" / "history.mcv").unlink()
+    (both_folders / "moodcheck").rmdir()
+    (both_folders / "moodcheck").symlink_to(real, target_is_directory=True)
+    (real / "history.mcv").write_bytes(b"y")
+    code, out = _delete_via_cli(True)
+    err = capsys.readouterr().err
+    assert code == 1 and "Deleted." not in out
+    assert "NOT everything was deleted" in err
+    assert str(both_folders / "moodcheck" / "history.mcv") in err
+    assert not (both_folders / "lisa" / "history.lisa").exists()
+    assert (real / "history.mcv").read_bytes() == b"y"  # never followed
+
+
+@symlinks
 def test_a_refused_live_folder_still_deletes_the_old_one(both_folders):
     (both_folders / "lisa" / "history.lisa").unlink()
     (both_folders / "lisa").rmdir()
@@ -346,6 +365,47 @@ def restore_modes(both_folders):
         folder = both_folders / name
         if folder.exists():
             folder.chmod(0o700)
+
+
+@posix_only
+def test_unreadable_old_folder_does_not_crash_the_choice_of_folder(both_folders, restore_modes):
+    """On Python 3.10 to 3.13 ``Path.exists`` raises PermissionError inside an unreadable
+    folder; choosing the data folder must not crash on the old one, with or without a
+    history in ``lisa``."""
+    (both_folders / "moodcheck").chmod(0)
+    assert vault.default_data_dir() == both_folders / "lisa"
+    (both_folders / "lisa" / "history.lisa").unlink()
+    assert vault.default_data_dir() == both_folders / "lisa"
+    assert vault.other_default_dir() == both_folders / "moodcheck"
+
+
+@posix_only
+@pytest.mark.parametrize("mode", [0, 0o600])
+def test_unreadable_lisa_folder_is_an_error_not_a_quiet_switch_to_the_old_history(
+    both_folders, restore_modes, capsys, mode
+):
+    """Lisa cannot tell whether ``lisa`` holds the history, so it must not show, add to or
+    delete the old moodcheck one instead without a word."""
+    (both_folders / "lisa").chmod(mode)
+    with pytest.raises(vault.VaultLocationError) as info:
+        vault.default_data_dir()
+    assert str(both_folders / "lisa") in str(info.value) and "permissions" in str(info.value)
+    with pytest.raises(vault.VaultError):
+        Vault.exists()
+    with pytest.raises(vault.VaultError):
+        vault.delete_vault()
+    code, _ = _delete_via_cli(True)
+    assert code == 1 and str(both_folders / "lisa") in capsys.readouterr().err
+    assert (both_folders / "moodcheck" / "history.mcv").read_bytes() == b"y"  # nothing touched
+    (both_folders / "lisa").chmod(0o700)
+    assert (both_folders / "lisa" / "history.lisa").read_bytes() == b"x"
+
+
+def test_a_missing_lisa_folder_still_falls_back_to_the_old_history(both_folders):
+    (both_folders / "lisa" / "history.lisa").unlink()
+    assert vault.default_data_dir() == both_folders / "moodcheck"
+    (both_folders / "lisa").rmdir()
+    assert vault.default_data_dir() == both_folders / "moodcheck"
 
 
 @posix_only

@@ -16,7 +16,7 @@ connection it can make.
 | `lisa remind --install` | Nothing (the default only prints what it would do) | Two systemd user files `lisa-checkin.service` and `lisa-checkin.timer` under `$XDG_CONFIG_HOME/systemd/user` or `~/.config/systemd/user` (Linux), or `com.lisa.checkin.plist` under `~/Library/LaunchAgents` (macOS). On Windows Lisa only prints `schtasks` commands and writes nothing. | Plain text. They hold the schedule and a fixed notification text, none of your data. `lisa remind --off` removes them and stops the job. |
 | `lisa research ...` | A trained model and a small JSON file describing it | Same, trained on `--data` if you pass your own CSV | The cache directory (below). Models hold learned word weights, not your documents, but a model trained on your own CSV can contain words and phrases from it: do not share it unless your data agreement allows it. |
 | `lisa chat --engine ollama` | Nothing on disk | — | Your messages and the last six exchanges are sent to the Ollama server, which must be on this computer (loopback address, checked before every request) unless you pass `--allow-remote-llm` (https only). Lisa keeps the conversation in memory only; what the Ollama server itself logs is up to its own settings. No cloud APIs. |
-| `lisa web` | Nothing. The chat and your answers stay in the memory of the running server for as long as the browser session lasts | Saving a check-in result (same file as `checkin --save`); "Delete my history" removes it | `history.lisa` in the data directory, encrypted with a passphrase you choose. The server listens on `127.0.0.1` only (there is no option to change that) and answers only requests addressed to `127.0.0.1`, `localhost` or `[::1]` on its port (see below); the unlocked history is forgotten after 10 idle minutes (the open page checks every 15 seconds, so an untouched tab locks too); deleting needs the passphrase; Streamlit's usage statistics are off (`browser.gatherUsageStats=false`) and nothing else is written. With `--engine ollama` the same rules as `chat --engine ollama` apply. |
+| `lisa web` | Nothing. The chat and your answers stay in the memory of the running server for as long as the browser session lasts | Saving a check-in result (same file as `checkin --save`); "Delete my history" removes it, and an older history in the old `moodcheck` folder only when a passphrase you gave opens it (otherwise it stays and the page says so; see "Delete everything" below) | `history.lisa` in the data directory, encrypted with a passphrase you choose. The server listens on `127.0.0.1` only (there is no option to change that) and answers only requests addressed to `127.0.0.1`, `localhost` or `[::1]` on its port (see below); while the history is unlocked, its key and the passphrase you typed are held in the server's memory only (never written to disk or logged) and both are forgotten on "Lock", on delete and after 10 idle minutes (the open page checks every 15 seconds, so an untouched tab locks too); deleting needs the passphrase; Streamlit's usage statistics are off (`browser.gatherUsageStats=false`) and nothing else is written. With `--engine ollama` the same rules as `chat --engine ollama` apply. |
 
 Without `--save` (or, in the web app, without saving a result), a check-in or chat writes nothing to disk. Quitting, Ctrl-C and end of
 input also leave nothing behind.
@@ -198,10 +198,23 @@ folder (an unreadable folder is reported as not checked).
 
 The web app's delete button asks for the passphrase of the history in use. The old folder can
 hold a different history with its own passphrase, so the web app deletes that history only if a
-passphrase typed on the page opens it (the page shows a second box when such a history exists).
-Otherwise it leaves that history, still removes the folder's temp and lock files, and says that
-an older history remains there and how to remove it: type its passphrase and delete again, or run
-`lisa history delete` in a terminal.
+passphrase you gave opens it. It tries the passphrase that unlocked the history in this session
+first (kept in memory only while the history is unlocked, never written to disk), then what you
+typed on the page; a second box appears for a passphrase that differs. If none opens it, the web
+app leaves that history, still removes the folder's temp and lock files, and does not say
+"Deleted.": the warning says that not everything was deleted, that the remaining history is the
+one Lisa now uses, and how to remove it (type its passphrase and delete again, or run
+`lisa history delete` in a terminal). A damaged old history file cannot be opened with any
+passphrase, so the page cannot delete it and points to `lisa history delete`, which needs none.
+
+Neither the command nor the web app says "Deleted." while a history Lisa would open next is still
+on disk, for example when the old folder is a symbolic link (delete never follows links): they
+name the file and the command exits with an error.
+
+If the `lisa` folder itself cannot be read, Lisa cannot tell whether your history is in it. It
+then stops with an error that names the folder instead of quietly using the old `moodcheck`
+history, for every command and the web app; fix the folder's permissions and try again.
+
 `history delete` overwrites the file once with random bytes, flushes it to disk, removes
 it, and removes the directory if it is empty. That does not guarantee the old bytes are
 gone: every save writes a new file, so blocks of earlier versions can stay on disk until the

@@ -271,9 +271,27 @@ def default_data_dir() -> Path:
     current, legacy = base / DIRECTORY_NAME, base / LEGACY_DIRECTORY_NAME
     # Use the old directory while it holds the only history, even if an empty ``lisa``
     # directory has appeared, so the old history is never silently left behind.
-    if not _exists(current / FILE_NAME) and _exists(legacy / LEGACY_FILE_NAME):
+    if not _history_in_current(current) and _exists(legacy / LEGACY_FILE_NAME):
         return legacy
     return current
+
+
+def _history_in_current(current: Path) -> bool:
+    """Whether ``lisa`` holds ``history.lisa``. Refuses to guess when it cannot look.
+
+    If the folder cannot be read, falling back to the old ``moodcheck`` history would show,
+    add to or delete the wrong history without a word, so this fails with a plain message.
+    """
+    try:
+        os.stat(current / FILE_NAME)
+    except PermissionError as exc:
+        raise VaultLocationError(
+            f"cannot read {current} ({_why(exc)}), so Lisa cannot tell which history is "
+            "yours. Fix the folder's permissions and try again"
+        ) from exc
+    except (OSError, ValueError):
+        return False
+    return True
 
 
 def _exists(path: Path) -> bool:
@@ -281,7 +299,8 @@ def _exists(path: Path) -> bool:
 
     Python 3.14 already behaves this way; on 3.10 to 3.13 ``Path.exists`` raises
     ``PermissionError`` for a file inside an unreadable folder, which would crash before
-    the caller can say what was not checked.
+    the caller can say what was not checked. Only used for the old ``moodcheck`` folder:
+    an unreadable one is reported by ``delete_vault`` and never chosen as the live folder.
     """
     return os.path.exists(path)
 
@@ -1038,6 +1057,28 @@ def delete_vault(directory: Path | None = None, *, delete_old_history: bool = Tr
     if len(folders) == 1:
         raise errors[0][1]
     raise _combined_error(live, cleaned, errors, unreadable)
+
+
+def remaining_history() -> Path | None:
+    """After a delete at the default location: the history Lisa would still open, if any.
+
+    A delete never follows a linked folder and can fail on one it may not change, yet
+    ``default_data_dir`` can still pick such a folder. Callers use this so they never say
+    "Deleted" while a history is about to show up as the user's own (issue #92).
+    """
+    try:
+        folder = default_data_dir()
+        return folder / _history_name(folder) if Vault.exists(folder) else None
+    except (VaultError, OSError):
+        return None
+
+
+def remaining_text(path: Path) -> str:
+    return (
+        f"NOT everything was deleted: a history is still at {path}, and Lisa now uses it. "
+        "Lisa could not remove it (it does not follow a linked folder, and cannot change a "
+        "folder it may not write to). Delete that file yourself"
+    )
 
 
 class MultiFolderError(VaultError):
