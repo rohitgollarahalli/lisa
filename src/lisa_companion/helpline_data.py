@@ -116,6 +116,7 @@ COUNTRIES: dict[str, Country] = {
             "https://www.textaboutit.ie/",
             # emergency number, checked 2026-12-26: "Call 112" and "Call 999", both free
             "https://www.gov.ie/en/service/89da6-how-to-contact-emergency-services-in-ireland",
+            "https://www2.hse.ie/emergencies/when-to-call-112-or-999/",
         ),
         abuse_lines=("Women's Aid national freephone helpline: call 1800 341 900 (24/7)",),
         abuse_sources=("https://www.womensaid.ie/",),
@@ -191,7 +192,7 @@ COUNTRIES: dict[str, Country] = {
         EMERGENCY,
         (
             "https://3114.fr/",
-            # emergency numbers, checked 2026-12-26: 15 (Samu), 17 (police), 18 (pompiers), 112
+            # emergency numbers, checked 2026-12-26: 15, 17, 18, 112, 114 (deaf)
             "https://www.service-public.gouv.fr/particuliers/vosdroits/F33954",
         ),
         abuse_lines=(
@@ -200,7 +201,7 @@ COUNTRIES: dict[str, Country] = {
         abuse_sources=("https://www.service-public.gouv.fr/particuliers/vosdroits/F12544",),
         danger_emergency=(
             "If someone is in immediate danger, call 112 (or 15 for medical help, 17 for the "
-            "police, 18 for the fire brigade)."
+            "police, 18 for the fire brigade). Deaf or hard of hearing: 114, free."
         ),
     ),
     # verified 2026-12-06 on the pages in `sources`

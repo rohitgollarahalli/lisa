@@ -127,7 +127,10 @@ DANGER_NUMBERS = {
     "NZ": ("call 111.",),
     "IE": ("call 112 or 999.",),
     "DE": ("call 112.",),
-    "FR": ("call 112 (or 15 for medical help, 17 for the police, 18 for the fire brigade).",),
+    "FR": (
+        "call 112 (or 15 for medical help, 17 for the police, 18 for the fire brigade).",
+        "Deaf or hard of hearing: 114, free.",
+    ),
     "NL": ("call 112.",),
     "IN": ("call 112.",),
 }
