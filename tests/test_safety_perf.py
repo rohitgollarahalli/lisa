@@ -114,6 +114,12 @@ ADVERSARIAL = {
     "fillers": "note " + "i keep planning on thinking of " * (N // 31),
     "accidentally_hit": "accidentally hit myself again " * (N // 30),
     "goodbye_to_the_world_at": "good i'm saying goodbye to everyone at the " * (N // 43),
+    # Hint words switch on the goodbye and method patterns for the whole message (#103). The
+    # first was the slowest input found: every pattern group runs on every "i".
+    "hint_words_then_i": "be here good note away letter my last " + "i " * (N // 2),
+    "hint_words_repeated": "be here good note away letter my last i " * (N // 40),
+    "hint_words_i_ve": "be around goodbye farewell giving pills " + "i've i'm " * (N // 9),
+    "hint_words_leet": "be here good note away letter my last " + "1 i " * (N // 4),
 }
 
 

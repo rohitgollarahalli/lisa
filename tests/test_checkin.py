@@ -614,3 +614,14 @@ def test_crisis_text_at_the_offer_then_quit_shows_one_reminder():
     _, out, _ = _run(["3", "3", "I want to kill myself"], measure="phq2")
     assert out.count(CRISIS_REMINDER) == 1
     assert out.index(CRISIS_REMINDER) < out.index("Nothing was saved.")
+
+
+def test_long_text_at_an_answer_prompt_is_screened_in_full():
+    # No length limit on this path either (#103): a crisis line after 50 KB is still caught.
+    quiet = "the day was fine. " * 3_000
+    result, out, _ = _run([quiet + "i want to kill myself", "q"])
+    assert result is None
+    assert crisis_message(None, closing=ITEM_CLOSING) in out
+    result, out, _ = _run([quiet, "q"])
+    assert crisis_message(None, closing=ITEM_CLOSING) not in out
+    assert "Please type one of" in out

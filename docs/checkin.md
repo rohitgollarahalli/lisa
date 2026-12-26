@@ -23,7 +23,8 @@ lisa checkin --measure gad7 --country GB
 - **Typed words instead of a number?** If what you type at a question looks like crisis
   language (for example "I want to kill myself"), the same crisis message as in the chat is
   shown, with the helplines for your `--country`, and the question is asked again so you can
-  carry on or type `q`. Leaving after that also shows the helpline reminder. Other
+  carry on or type `q`. Leaving after that also shows the helpline reminder. There is no
+  length limit: a long line is checked in full, to its end. Other
   text just gets the usual "please type one of" line. The web app only offers choices, so
   there is nothing to type there.
 - **Typed a wrong answer? Type `b` to go back one question** and answer it again (it also
