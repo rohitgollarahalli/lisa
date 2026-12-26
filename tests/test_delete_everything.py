@@ -633,7 +633,10 @@ def _old_windows(monkeypatch, stats):
     """Pretend to be Windows on Python 3.10/3.11: no ``Path.is_junction``, and ``os.lstat``
     answers from ``stats`` for the paths named there."""
     real = os.lstat
-    monkeypatch.delattr(Path, "is_junction", raising=False)
+    # 3.13 defines it on a base class of Path, so remove it wherever the MRO has it.
+    for cls in type(Path()).__mro__:
+        if "is_junction" in vars(cls):
+            monkeypatch.delattr(cls, "is_junction")
     monkeypatch.setattr(vault.sys, "platform", "win32")
     monkeypatch.setattr(vault.os, "lstat", lambda p, *a, **k: stats.get(str(p)) or real(p, *a, **k))
 
