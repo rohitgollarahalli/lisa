@@ -21,6 +21,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 EMERGENCY = "If you are in immediate danger, call your local emergency number."
+# The same line for danger replies (#80, #105): the reader may be the person who could hurt
+# someone, so it says "someone", not "you".
+DANGER_EMERGENCY = "If someone is in immediate danger, call your local emergency number."
 
 
 @dataclass(frozen=True)
@@ -65,6 +68,7 @@ COUNTRIES: dict[str, Country] = {
             "https://www.thehotline.org/",
             "https://www.womenshealth.gov/relationships-and-safety/get-help",
         ),
+        danger_emergency="If someone is in immediate danger, call 911.",
     ),
     # verified 2026-12-05
     "CA": Country(
@@ -77,6 +81,7 @@ COUNTRIES: dict[str, Country] = {
         ),
         "If you are in immediate danger, call 911.",
         ("https://988.ca/", "https://kidshelpphone.ca/"),
+        danger_emergency="If someone is in immediate danger, call 911.",
     ),
     # verified 2026-12-05
     "GB": Country(
@@ -95,7 +100,7 @@ COUNTRIES: dict[str, Country] = {
         ),
         abuse_lines=("National Domestic Abuse Helpline: call 0808 2000 247 (free, 24 hours)",),
         abuse_sources=("https://www.nationaldahelpline.org.uk/",),
-        danger_emergency="If you are in immediate danger, call 999.",
+        danger_emergency="If someone is in immediate danger, call 999.",
     ),
     # verified 2026-12-05
     "IE": Country(
@@ -109,9 +114,12 @@ COUNTRIES: dict[str, Country] = {
         (
             "https://www.samaritans.org/how-we-can-help/contact-samaritan/",
             "https://www.textaboutit.ie/",
+            # emergency number, checked 2026-12-26: "Call 112" and "Call 999", both free
+            "https://www.gov.ie/en/service/89da6-how-to-contact-emergency-services-in-ireland",
         ),
         abuse_lines=("Women's Aid national freephone helpline: call 1800 341 900 (24/7)",),
         abuse_sources=("https://www.womensaid.ie/",),
+        danger_emergency="If someone is in immediate danger, call 112 or 999.",
     ),
     # verified 2026-12-05
     "AU": Country(
@@ -124,6 +132,7 @@ COUNTRIES: dict[str, Country] = {
             "1800RESPECT (domestic, family and sexual violence): call 1800 737 732 (free, 24/7)",
         ),
         abuse_sources=("https://www.1800respect.org.au/",),
+        danger_emergency="If someone is in immediate danger, call 000.",
     ),
     # verified 2026-12-05 (partial: the official site could not be fetched; the number is
     # consistently cited by government sources)
@@ -132,7 +141,12 @@ COUNTRIES: dict[str, Country] = {
         "India",
         ("Tele-MANAS: call 14416 or 1-800-891-4416 (free, 24/7, many languages)",),
         EMERGENCY,
-        ("https://pib.gov.in/PressReleasePage.aspx?PRID=2022057",),
+        (
+            "https://pib.gov.in/PressReleasePage.aspx?PRID=2022057",
+            # emergency number, checked 2026-12-26: "single emergency number '112'"
+            "https://www.mha.gov.in/emergency-response-support-system-erss",
+        ),
+        danger_emergency="If someone is in immediate danger, call 112.",
     ),
     # verified 2026-12-06 on the pages in `sources`
     "NZ": Country(
@@ -157,12 +171,17 @@ COUNTRIES: dict[str, Country] = {
             "(free, day and night)",
         ),
         EMERGENCY,
-        ("https://www.telefonseelsorge.de/",),
+        (
+            "https://www.telefonseelsorge.de/",
+            # emergency number, checked 2026-12-26: "Telefon: 112"
+            "https://gesund.bund.de/notfallnummern",
+        ),
         abuse_lines=(
             "Hilfetelefon Gewalt gegen Frauen (violence against women): call 116 016 "
             "(free, round the clock)",
         ),
         abuse_sources=("https://www.hilfetelefon.de/",),
+        danger_emergency="If someone is in immediate danger, call 112.",
     ),
     # verified 2026-12-06 on the pages in `sources`
     "FR": Country(
@@ -170,11 +189,19 @@ COUNTRIES: dict[str, Country] = {
         "France",
         ("Call 3114 (national suicide prevention number, free, 24/7)",),
         EMERGENCY,
-        ("https://3114.fr/",),
+        (
+            "https://3114.fr/",
+            # emergency numbers, checked 2026-12-26: 15 (Samu), 17 (police), 18 (pompiers), 112
+            "https://www.service-public.gouv.fr/particuliers/vosdroits/F33954",
+        ),
         abuse_lines=(
             "Violences Femmes Info: call 3919 (violence against women, free, anonymous, 24/7)",
         ),
         abuse_sources=("https://www.service-public.gouv.fr/particuliers/vosdroits/F12544",),
+        danger_emergency=(
+            "If someone is in immediate danger, call 112 (or 15 for medical help, 17 for the "
+            "police, 18 for the fire brigade)."
+        ),
     ),
     # verified 2026-12-06 on the pages in `sources`
     "NL": Country(
@@ -182,10 +209,15 @@ COUNTRIES: dict[str, Country] = {
         "the Netherlands",
         ("113 Suicide Prevention: call 113 (free), or chat anonymously at https://www.113.nl",),
         EMERGENCY,
-        ("https://www.113.nl/",),
+        (
+            "https://www.113.nl/",
+            # emergency number, checked 2026-12-26: "Bel 112 in levensbedreigende ... situaties"
+            "https://www.rijksoverheid.nl/onderwerpen/alarmnummer-112/vraag-en-antwoord/wanneer-112-bellen",
+        ),
         abuse_lines=(
             "Veilig Thuis (domestic violence and abuse): call 0800-2000 (free, anonymous, 24/7)",
         ),
         abuse_sources=("https://www.veiligthuis.nl/",),
+        danger_emergency="If someone is in immediate danger, call 112.",
     ),
 }
