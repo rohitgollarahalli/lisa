@@ -14,6 +14,17 @@ lisa history passphrase             # change the passphrase
 lisa history delete                 # asks you to type DELETE (or use --yes); also removes a safety plan saved in the file
 ```
 
+At the default location `lisa history delete` also empties an old `moodcheck` data folder next to
+the `lisa` one, so no older history comes back afterwards. The web app's "Delete my history" does
+the same only when a passphrase you gave opens that older history; otherwise it keeps it and says
+that not everything was deleted. See [docs/privacy.md](privacy.md#delete-everything).
+
+If the `lisa` folder itself cannot be read (for example its permissions were changed), every
+command that uses the history stops with an error that names the folder, `lisa history delete`
+included: Lisa cannot tell which history is yours, so it deletes nothing. Make the folder
+readable again first, for example `chmod 700 ~/.local/share/lisa` on Linux, then run the
+command again.
+
 The file is encrypted with AES-256-GCM using a key from Argon2id. Details, the threat model
 and how to delete everything: [docs/privacy.md](privacy.md).
 

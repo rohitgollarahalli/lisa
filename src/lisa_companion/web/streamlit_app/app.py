@@ -11,6 +11,7 @@ disagree: ``screening.flow.describe_results``, ``screening.guidance``, ``helplin
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any
 
 import streamlit as st
@@ -416,12 +417,19 @@ def _passphrase_problem(passphrase: str, again: str | None) -> str | None:
     return None
 
 
+def _forget_unlocked() -> None:
+    """Drop the unlocked history, and what unlocking showed about the old folder's history.
+    The passphrase itself is never kept: see ``_old_proofs``."""
+    st.session_state.pop("vault", None)
+    st.session_state.pop("old_proven", None)
+
+
 RELOCK = "The history was locked for safety. Enter your passphrase again."
 
 
 def _relock(exc: vault.VaultError) -> str:
     """The unlocked history in this session no longer matches the file: forget it."""
-    st.session_state.pop("vault", None)
+    _forget_unlocked()
     return f"{exc}. {RELOCK}"
 
 
@@ -498,17 +506,150 @@ def save_section(results: list[Result], early: bool = False) -> None:
 
 
 def _lock() -> None:
-    st.session_state.pop("vault", None)
+    _forget_unlocked()
+
+
+def _other_folder_with_files() -> Path | None:
+    """The other default data folder, if it holds Lisa files that a delete will remove."""
+    try:
+        other = vault.other_default_dir()
+        if other is not None and any(p.name != vault.LOCK_NAME for p in vault.owned_files(other)):
+            return other
+    except (vault.VaultError, OSError):
+        pass
+    return None
+
+
+def _old_history_folder() -> Path | None:
+    """The other default data folder, if it holds a history file of its own."""
+    try:
+        other = vault.other_default_dir()
+        if other is not None and any(
+            p.name in (vault.FILE_NAME, vault.LEGACY_FILE_NAME) for p in vault.owned_files(other)
+        ):
+            return other
+    except (vault.VaultError, OSError):
+        pass
+    return None
+
+
+def _old_proofs(passphrase: str) -> dict[str, str]:
+    """Which history files in the old folder ``passphrase`` opens: ``{path: fingerprint}``.
+
+    Called once, at unlock, while the passphrase is in hand. Only this result is kept in the
+    session, never the passphrase: "Delete my history" later deletes an old history file
+    without asking again only if it is listed here and its fingerprint (SHA-256 of the
+    encrypted file) is unchanged. Each file is checked on its own; one that does not open,
+    for any reason, is simply not listed.
+    """
+    old = _old_history_folder()
+    proofs: dict[str, str] = {}
+    for path in vault.history_files(old) if old is not None else []:
+        try:
+            proofs[str(path)] = vault.passphrase_proof(path, passphrase)
+        except (vault.VaultError, OSError):
+            continue
+    return proofs
+
+
+# Why an old history file was kept by a delete.
+WRONG, LINK, FOLDER, DAMAGED = "wrong", "link", "folder", "damaged"
+Kept = tuple[Path, str, str]  # the file, one of the four reasons above, and the detail
+
+
+def _why_kept(path: Path, proofs: dict[str, str], passphrases: list[str]) -> tuple[str, str]:
+    """``("", "")`` when this old history file is proven to be the user's: it opened at
+    unlock and has not changed since, or a passphrase typed now opens it. Otherwise why not.
+    """
+    if path.is_symlink():
+        return LINK, ""
+    proof = proofs.get(str(path))
+    if proof is not None and vault.file_fingerprint(path) == proof:
+        return "", ""
+    try:
+        vault.check_history_file(path)  # with no passphrase to try, still tell damage apart
+        for passphrase in passphrases:
+            if not passphrase:
+                continue
+            try:
+                vault.passphrase_proof(path, passphrase)
+            except vault.WrongPassphraseError:
+                continue
+            return "", ""
+    except vault.VaultLocationError as exc:
+        return FOLDER, str(exc)
+    except (vault.VaultError, OSError) as exc:
+        return DAMAGED, str(exc) or "it cannot be opened"
+    return WRONG, ""
+
+
+def _unproven(folder: Path, proofs: dict[str, str], passphrases: list[str]) -> list[Kept]:
+    """The history files in the old ``folder`` that a delete must leave alone. Both file
+    names are checked one by one: proof for one says nothing about the other."""
+    kept: list[Kept] = []
+    for path in vault.history_files(folder):
+        reason, detail = _why_kept(path, proofs, passphrases)
+        if reason:
+            kept.append((path, reason, detail))
+    return kept
+
+
+TERMINAL = "run `lisa history delete` in a terminal: that needs no passphrase."
+
+
+def _kept_text(kept: list[Kept], in_use: Path | None) -> str:
+    """What to say when the other default folder still holds a history after a delete."""
+    parts = []
+    for path, reason, detail in kept:
+        uses = ", and Lisa now uses it" if path == in_use else ""
+        text = f"another history is still at {path}{uses}. "
+        if reason == LINK:
+            text += (
+                "That file is a symbolic link, which Lisa never follows or deletes, here or "
+                "in a terminal. Remove the link yourself."
+            )
+        elif reason == FOLDER:
+            text += (
+                f"Lisa will not open its folder: {detail}. Fix the folder's permissions "
+                f"first (for example `chmod 700 {path.parent}`), then delete again here, or "
+                + TERMINAL
+            )
+        elif reason == DAMAGED:
+            text += (
+                f"Lisa cannot open that file ({detail}), so no passphrase can show it is "
+                "yours and this page cannot delete it. To remove it, " + TERMINAL
+            )
+        elif path == in_use:
+            text += (
+                "None of the passphrases you gave opens it, so it was left alone. To delete "
+                "it too, type its passphrase and delete again, or " + TERMINAL
+            )
+        else:
+            text += (
+                "None of the passphrases you gave opens it, so it was left alone. To delete "
+                "it too, " + TERMINAL
+            )
+        parts.append(text)
+    return "NOT everything was deleted: " + " Also, ".join(parts)
 
 
 def _delete_history() -> None:
     """Delete the file, but only for someone who has the passphrase: the unlocked history of
     this session (checked against the file once more) or a passphrase typed here."""
+    try:
+        _delete_checked()
+    finally:  # whatever happened, a typed passphrase does not stay in the session
+        st.session_state["delete-pass"] = ""
+        st.session_state["delete-old-pass"] = ""
+
+
+def _delete_checked() -> None:
     state = st.session_state
     typed = str(state.get("delete-confirm", "")).strip()
     if typed != DELETE_WORD:
         state.delete_message = ("error", f"Not deleted. Type {DELETE_WORD} exactly to confirm.")
         return
+    kept: list[Kept] = []
     try:
         opened = state.get("vault")
         if opened is not None:
@@ -521,29 +662,57 @@ def _delete_history() -> None:
             return
         else:
             vault.Vault.open(str(state["delete-pass"]))
-        deleted, partial = vault.delete_vault(), ""
+        # The old folder can hold other histories with their own passphrases. Each history
+        # file there is deleted only if it is proven to be this user's: it opened with the
+        # passphrase at unlock (most people used one passphrase for both, and the old
+        # history would otherwise become the one in use), or with one typed here. Stray
+        # files there need no passphrase.
+        old = _old_history_folder()
+        if old is not None:
+            typed_now = [str(state.get(key) or "") for key in ("delete-pass", "delete-old-pass")]
+            kept = _unproven(old, dict(state.get("old_proven") or {}), typed_now)
+        also = _other_folder_with_files() if not kept else None
+        keep = [path.name for path, _, _ in kept]
+        deleted, partial = vault.delete_vault(keep_old_history=keep), ""
     except vault.WrongPassphraseError as exc:
         state.delete_message = ("error", f"{exc}. Not deleted. Your history was not changed.")
         return
     except vault.PartialDeleteError as exc:
         deleted, partial = True, str(exc)
+    except vault.MultiFolderError as exc:
+        if not exc.live_deleted:
+            # The file in use may already be overwritten: forget the unlocked copy.
+            text = _relock(exc) if state.get("vault") is not None else f"{exc}."
+            state.delete_message = ("error", f"{text} Your history in use was not deleted.")
+            return
+        deleted, partial = True, str(exc)  # the live history is gone: forget it like a delete
     except vault.VaultError as exc:
         state.delete_message = ("error", f"{exc}. Not deleted.")
         if state.get("vault") is not None:
             state.delete_message = ("error", f"{_relock(exc)} Not deleted.")
         return
-    for key in ("vault", "saved", "save_problem"):
+    _forget_unlocked()
+    for key in ("saved", "save_problem"):
         state.pop(key, None)
     state["delete-confirm"] = ""
-    state["delete-pass"] = ""
     if deleted:
-        text = "Deleted. " + vault.DELETE_NOTE
+        # "Deleted." only when nothing of Lisa's is left; otherwise say first what remains.
+        text = vault.DELETE_NOTE
+        if also is not None and not partial:
+            text += f" The Lisa files in the other default folder, {also}, were deleted too."
         note = remind.leftover_note()
         text += " " + note if note else ""
-        if partial:
-            state.delete_message = ("warning", f"{partial}. {text}")
+        left = vault.remaining_history()
+        if kept:
+            lead = f"{partial}. " if partial else "Your history in use was deleted. "
+            state.delete_message = ("warning", f"{lead}{_kept_text(kept, left)} {text}")
+        elif left is not None:
+            lead = f"{partial}. " if partial else "Your history in use was deleted. "
+            state.delete_message = ("warning", f"{lead}{vault.remaining_text(left)}. {text}")
+        elif partial:
+            state.delete_message = ("warning", f"Not everything was deleted. {partial}. {text}")
         else:
-            state.delete_message = ("success", text)
+            state.delete_message = ("success", f"Deleted. {text}")
     else:
         note = remind.leftover_note()
         state.delete_message = (
@@ -610,7 +779,7 @@ def history_page(country: str) -> None:
         st.error(f"{exc}.")
         return
     if not exists:
-        state.pop("vault", None)
+        _forget_unlocked()
         st.info(
             "No saved history yet. After a check-in you can choose to save the result "
             "here, encrypted with a passphrase of your choice."
@@ -638,6 +807,8 @@ def history_page(country: str) -> None:
         if submitted:
             try:
                 state.vault = vault.Vault.open(passphrase)
+                # Checked now, while the passphrase is in hand; only the result is kept.
+                state.old_proven = _old_proofs(passphrase)
             except vault.WrongPassphraseError as exc:
                 st.error(f"{exc}. Try again.")
             except vault.VaultError as exc:
@@ -655,6 +826,12 @@ def history_page(country: str) -> None:
     )
     if opened is None:
         st.text_input("History passphrase (needed to delete)", type="password", key="delete-pass")
+    if _old_history_folder() is not None:
+        st.text_input(
+            "Passphrase of the other history in the old folder (only if it differs)",
+            type="password",
+            key="delete-old-pass",
+        )
     st.text_input(f"Type {DELETE_WORD} to confirm", key="delete-confirm")
     st.button("Delete my history", on_click=_delete_history)
 
@@ -673,7 +850,7 @@ def _lock_if_idle() -> bool:
     last = state.get("last_active")
     if state.get("vault") is None or last is None or not guard.is_idle(last, guard.now()):
         return False
-    state.pop("vault")
+    _forget_unlocked()
     state.lock_notice = (
         f"Your history was locked after {guard.IDLE_LOCK_SECONDS // 60} minutes "
         "without activity. Enter your passphrase to open it again."
