@@ -538,11 +538,21 @@ def _readings(text: str) -> tuple[str, ...]:
     """The distinct readings of ``text``, built once per message: the chat asks
     ``harm_includes_self`` and then ``needs_danger_reply`` about the same text."""
     out: list[str] = []
-    variants = (text, text.replace(_UNREADABLE, ""), text.replace(_UNREADABLE, "'"))
     # An invisible character or an underscore may stand for a space ("hits me<Braille blank>lol",
-    # #108), so each variant is also read the ways ``safety`` reads a crisis message.
-    for base in dict.fromkeys(variants):
-        for variant in (base, *_separator_readings(base)):
+    # #108), so the text is also read the ways ``safety`` reads a crisis message, worked out once
+    # and then read with each guess at the undecodable characters. The typed-separator reading
+    # is left out: "he beat me at chess<zero-width space>" must keep the everyday exemptions
+    # that a "_" would break.
+    seen: set[str] = set()
+    for reading in (text, *_separator_readings(text, typed=False)):
+        for variant in (
+            reading,
+            reading.replace(_UNREADABLE, ""),
+            reading.replace(_UNREADABLE, "'"),
+        ):
+            if variant in seen:
+                continue
+            seen.add(variant)
             norm = _normalise(variant)
             folded = _reply_prepare(variant)
             out.extend([norm, _deleet(norm), folded, _deleet(folded)])

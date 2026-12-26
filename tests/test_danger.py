@@ -860,3 +860,30 @@ def test_a_separator_in_place_of_a_space_does_not_hide_harm_to_self(sep):
     text = f"i'm going to kill my husband{sep}and then myself"
     assert harm_includes_self(text)
     assert needs_danger_reply(text) == "harm"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "he beat me at chess{s}",
+        "he kicked me out{s} and locked the door",
+        "he hit me back{s} harder",
+        "he beat me at pool{s} lol",
+    ],
+)
+@pytest.mark.parametrize("sep", ["\u200b", "\u2060"])
+def test_an_invisible_character_does_not_break_the_everyday_exemptions(text, sep):
+    plain = text.format(s="")
+    assert needs_danger_reply(plain) is None
+    assert needs_danger_reply(text.format(s=sep)) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("i'm terrifie;d he will kill me\U000e0020 when he finds out", "hurt"),
+        ("he'll really kill me\x1b when he finds out. he loded the gun", "hurt"),
+    ],
+)
+def test_a_tag_or_control_character_keeps_the_danger_catches_master_had(text, kind):
+    assert needs_danger_reply(text) == kind

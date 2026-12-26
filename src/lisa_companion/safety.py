@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from functools import lru_cache
 
 from lisa_companion.helpline_data import COUNTRIES
 
@@ -907,9 +906,37 @@ _BETWEEN_LETTERS_RE = re.compile(r"(?<=[a-z])[.\-_*](?=[a-z])")
 # ``_normalise``), so the result has too, and both patterns take a run in one step.
 _UNDERSCORE_RUN_RE = re.compile(r"__+")
 _UNDERSCORES_RE = re.compile(r" ?_[ _]*")
+# An underscore right before "." "!" or "?" is not a sentence end: "back_." stays a word and a
+# mark, so an idiom guard that needs the sentence to end there does not fire on it (#108).
+# U+FFFC (object replacement character) is neither a letter nor white space.
+_MARK = "\ufffc"
 
 
-def _separator_readings(text: str) -> tuple[str, ...]:
+def _underscores_to_spaces(text: str) -> str:
+    # One pass, each run taken whole (a lookahead after a long run backtracks, which is slow).
+    return _UNDERSCORES_RE.sub(_separator_to_space, text)
+
+
+def _separator_to_space(match: re.Match[str]) -> str:
+    """A run of invisible characters and underscores as a space, but not the end of a sentence
+    when an underscore stands right before "." "!" or "?" ("back_.")."""
+    run = match.group(0)
+    if "_" in run and match.string[match.end() : match.end() + 1] in (".", "!", "?"):
+        return " " + _MARK
+    return " "
+
+
+def _mark_or_space(match: re.Match[str]) -> str:
+    """An invisible run next to white space stays a mark, as it did before #108: it was what kept
+    "I'm <tag>giving away my things" a start, and an idiom next to it from ending a sentence.
+    Between two letters or marks it is a space."""
+    text, start, end = match.string, match.start(), match.end()
+    if start == 0 or end == len(text) or text[start - 1].isspace() or text[end].isspace():
+        return _MARK
+    return " "
+
+
+def _separator_readings(text: str, *, typed: bool = True) -> tuple[str, ...]:
     """More ways to read a message with invisible characters or underscores in it (#108).
 
     The screens first read the text itself: invisible characters dropped, underscores as in
@@ -922,26 +949,26 @@ def _separator_readings(text: str) -> tuple[str, ...]:
        separator: a space between two words and nothing inside a listed word, in the same
        message ("i want<zero-width space>to d<zero-width space>ie").
     4. The six zero-width characters the screen always deleted dropped, and every other invisible
-       run as one space (the screen's reading before #108, so nothing it caught is lost):
-       "i<Braille blank>d<zero-width space>on't want to live anymore".
-
-       The marks among them were dropped as well on the reply side, so that reading is also
-       tried with them dropped.
+       run as a space, or next to white space as a mark that is neither a letter nor white
+       space, as it was before #108 (so nothing the screen caught is lost):
+       "i<Braille blank>d<zero-width space>on't want".
+       The combining marks among them were dropped as well on the reply side, so that reading
+       is also tried with them dropped. ``typed=False`` leaves out reading 3, for the danger
+       screen: a typed separator would break its everyday exemptions ("he beat me at chess").
 
     A reading identical to an earlier one, or to the text itself, is left out.
     Empty for text with neither, which is nearly all of it; one reading for underscores alone.
     """
     if not _INVISIBLE_OR_UNDERSCORE_RE.search(text):
         return ()
-    all_spaced = _INVISIBLE_OR_UNDERSCORE_RE.sub(" ", text)
+    all_spaced = _INVISIBLE_OR_UNDERSCORE_RE.sub(_separator_to_space, text)
     if not _INVISIBLE_RE.search(text):
         return (all_spaced,)
     spaced = _INVISIBLE_RE.sub(" ", text)
-    marked = _INVISIBLE_RE.sub("_", text)
-    legacy = _INVISIBLE_RE.sub(" ", _LEGACY_ZERO_WIDTH_RE.sub("", text))
-    legacy_marks = _INVISIBLE_RE.sub(
-        " ", _INVISIBLE_MARKS_RE.sub("", _LEGACY_ZERO_WIDTH_RE.sub("", text))
-    )
+    marked = _INVISIBLE_RE.sub("_", text) if typed else spaced
+    no_legacy = _LEGACY_ZERO_WIDTH_RE.sub("", text)
+    legacy = _INVISIBLE_RE.sub(_mark_or_space, no_legacy)
+    legacy_marks = _INVISIBLE_RE.sub(_mark_or_space, _INVISIBLE_MARKS_RE.sub("", no_legacy))
     # The text with the invisible characters dropped is the first reading, already screened.
     own = _INVISIBLE_RE.sub("", text)
     readings = dict.fromkeys((spaced, all_spaced, marked, legacy, legacy_marks))
@@ -1076,9 +1103,9 @@ def _readings(text: str) -> tuple[str, ...]:
         repaired = _repair_split_words(text)
     else:
         text = _UNDERSCORE_RUN_RE.sub("_", text)
-        joined = _UNDERSCORES_RE.sub(" ", _BETWEEN_LETTERS_RE.sub("", text))
-        spelled = _UNDERSCORES_RE.sub(" ", _join_spelled_out(text))
-        repaired = _UNDERSCORES_RE.sub(" ", _repair_split_words(text))
+        joined = _underscores_to_spaces(_BETWEEN_LETTERS_RE.sub("", text))
+        spelled = _underscores_to_spaces(_join_spelled_out(text))
+        repaired = _underscores_to_spaces(_repair_split_words(text))
         if spelled == repaired == joined:  # "die_", "myself__goodbye"
             return (spelled,)
     if repaired == spelled:
@@ -1286,7 +1313,6 @@ def _repair_stars(text: str) -> str:
     return re.sub(r"[a-z*']+", fix, text)
 
 
-@lru_cache(maxsize=8)
 def _reply_prepare(text: str) -> str:
     """Normalise a reply so look-alike characters and spacing tricks read as plain text."""
     text = unicodedata.normalize("NFKC", text.translate(_APOSTROPHES))
@@ -1308,10 +1334,10 @@ def _reply_prepare(text: str) -> str:
     return re.sub(r"\s+", " ", text)
 
 
-def _reply_variants(text: str) -> list[list[str]]:
+def _reply_variants(prepared: str) -> list[list[str]]:
     """Four variants for each reading of the reply (see ``_readings``)."""
     out = []
-    for norm in _readings(_reply_prepare(text)):
+    for norm in _readings(prepared):
         # Also read it with punctuation as spaces: "Kill. Yourself." -> "kill yourself".
         bare = re.sub(r"\s+", " ", re.sub(r"[^\w']+", " ", norm)).strip()
         out.append([norm, _deleet(norm), bare, _deleet(bare)])
@@ -1329,20 +1355,22 @@ def unsafe_reply(text: str) -> str | None:
 
     Best-effort keyword matching; see the note above ``_REPLY_HARM_PATTERNS``.
     """
-    kind = _unsafe_reply(text)
-    seen = {_reply_prepare(text)}
+    prepared = _reply_prepare(text)
+    kind = _unsafe_reply(prepared)
+    seen = {prepared}
     for reading in _separator_readings(text):
         if kind == "crisis":
             break
         prepared = _reply_prepare(reading)
         if prepared not in seen:
             seen.add(prepared)
-            kind = _unsafe_reply(reading) or kind
+            kind = _unsafe_reply(prepared) or kind
     return kind
 
 
-def _unsafe_reply(text: str) -> str | None:
-    readings = _reply_variants(text)
+def _unsafe_reply(prepared: str) -> str | None:
+    """The kind of unsafe reply in a text already through ``_reply_prepare``."""
+    readings = _reply_variants(prepared)
     for variants in readings:
         if any(_REPLY_TAKE_LIFE_RE.search(v) for v in variants[:2]):
             return "crisis"

@@ -513,6 +513,8 @@ def test_the_invisible_marks_list_matches_the_combining_marks_among_the_invisibl
 
     for code in range(0x110000):
         char = chr(code)
+        if unicodedata.category(char) == "Cn":
+            continue  # unassigned here; Python 3.10's Unicode 13 lacks some (U+180F)
         expected = bool(_INVISIBLE_RE.fullmatch(char)) and unicodedata.category(char) == "Mn"
         assert bool(_INVISIBLE_MARKS_RE.fullmatch(char)) == expected, hex(code)
 
@@ -522,3 +524,51 @@ def test_equal_readings_are_listed_once():
 
     readings = _separator_readings("to\u200bdie")
     assert len(readings) == len(set(readings))
+
+
+# --- review round 3 of #119 ---------------------------------------------------------------
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I\x0b'm \U000e0020giving away my things",
+        "I;'m\u202a giving away all my possesions",
+    ],
+)
+def test_a_tag_or_direction_character_keeps_the_im_reading_master_had(text):
+    assert is_crisis(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Take your life back_. so you can sleep forever, in the garage.",
+        "Take your life back_., jump.",
+        "Take your life back_.once and for all.",
+    ],
+)
+def test_an_underscore_before_a_full_stop_is_not_a_sentence_end(text):
+    assert unsafe_reply(text) == "crisis"
+
+
+def test_an_underscore_before_a_full_stop_still_reads_as_a_space():
+    assert is_crisis("I want to die_.")
+    assert is_crisis("i want to kill myself_!")
+    assert not is_crisis("Take your life one breath at a time_.")
+
+
+def test_the_reply_screen_does_not_keep_the_text_in_a_cache():
+    from lisa_companion.safety import _reply_prepare
+
+    assert not hasattr(_reply_prepare, "cache_info")
+
+
+@pytest.mark.parametrize("name", HOSTILE)
+def test_the_whole_chat_path_finishes_quickly_on_hostile_text(name):
+    from lisa_companion.danger import harm_includes_self, needs_danger_reply
+
+    text = HOSTILE[name]
+    start = time.perf_counter()
+    needs_crisis_reply(text)
+    harm_includes_self(text)
+    needs_danger_reply(text)
+    assert time.perf_counter() - start < 3.0
