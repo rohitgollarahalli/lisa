@@ -701,33 +701,282 @@ def test_same_passphrase_deletes_the_old_history_without_typing_it_again(
     assert not at.warning and not at.error
 
 
-def test_the_unlock_passphrase_is_forgotten_with_the_key(fast_kdf, tmp_path, monkeypatch):
+def _default_location(tmp_path, monkeypatch):
     monkeypatch.delenv("LISA_DATA_DIR", raising=False)
     monkeypatch.delenv("MOODCHECK_DATA_DIR", raising=False)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+
+
+def _holds(value, secret):
+    if isinstance(value, (str, bytes)):
+        text = value.decode("utf-8", "replace") if isinstance(value, bytes) else value
+        return secret in text
+    if isinstance(value, dict):
+        return any(_holds(k, secret) or _holds(v, secret) for k, v in value.items())
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return any(_holds(v, secret) for v in value)
+    return False
+
+
+def _no_passphrase_in_session(at, *secrets):
+    """No passphrase is kept anywhere in the session, under any key."""
+    assert "vault_pass" not in at.session_state
+    state = {key: at.session_state[key] for key in at.session_state}
+    assert state, "the session state could not be read"
+    for secret in (PASSPHRASE, *secrets):
+        for key, value in state.items():
+            assert not _holds(value, secret), key
+    return True
+
+
+def _locked_and_forgotten(at):
+    assert "vault" not in at.session_state and "old_proven" not in at.session_state
+    return _no_passphrase_in_session(at)
+
+
+def _unlock_with_same_passphrase_old(fast_kdf, tmp_path, monkeypatch):
+    _default_location(tmp_path, monkeypatch)
     make_history(fast_kdf, tmp_path / "lisa")
+    _old_history(fast_kdf, tmp_path, PASSPHRASE)
     at = start("History")
-    at.text_input[0].set_value(PASSPHRASE)
-    button(at, "Unlock").click().run()
-    assert at.session_state["vault_pass"] == PASSPHRASE
-    button(at, "Lock").click().run()
-    assert "vault" not in at.session_state and "vault_pass" not in at.session_state
+    unlock(at)
+    return at
 
-    at.text_input[0].set_value(PASSPHRASE)
-    button(at, "Unlock").click().run()
-    CLOCK[0] += guard.IDLE_LOCK_SECONDS + 1
-    at.run()
-    assert "vault" not in at.session_state and "vault_pass" not in at.session_state
 
-    at.text_input[0].set_value(PASSPHRASE)
-    button(at, "Unlock").click().run()
-    at.text_input(key="delete-confirm").set_value("DELETE")
-    button(at, "Delete my history").click().run()
-    assert "vault" not in at.session_state and "vault_pass" not in at.session_state
-    # nothing of it reaches the disk
-    for path in tmp_path.rglob("*"):
+def test_unlock_keeps_the_result_of_the_check_and_not_the_passphrase(
+    fast_kdf, tmp_path, monkeypatch
+):
+    at = _unlock_with_same_passphrase_old(fast_kdf, tmp_path, monkeypatch)
+    old_file = tmp_path / "moodcheck" / "history.mcv"
+    assert "vault" in at.session_state
+    assert dict(at.session_state["old_proven"]) == {str(old_file): vault.file_fingerprint(old_file)}
+    assert _no_passphrase_in_session(at)
+    for path in tmp_path.rglob("*"):  # and nothing of it reaches the disk
         if path.is_file():
             assert PASSPHRASE.encode() not in path.read_bytes()
+
+
+def test_lock_forgets_everything_unlocking_learned(fast_kdf, tmp_path, monkeypatch):
+    at = _unlock_with_same_passphrase_old(fast_kdf, tmp_path, monkeypatch)
+    button(at, "Lock").click().run()
+    assert _locked_and_forgotten(at)
+
+
+def test_idle_lock_forgets_everything_unlocking_learned(fast_kdf, tmp_path, monkeypatch):
+    at = _unlock_with_same_passphrase_old(fast_kdf, tmp_path, monkeypatch)
+    CLOCK[0] += guard.IDLE_LOCK_SECONDS + 1
+    at.run()
+    assert _locked_and_forgotten(at)
+
+
+def test_a_delete_forgets_everything_unlocking_learned(fast_kdf, tmp_path, monkeypatch):
+    at = _unlock_with_same_passphrase_old(fast_kdf, tmp_path, monkeypatch)
+    at.text_input(key="delete-old-pass").set_value(OLD_PASSPHRASE)
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    assert any("Deleted." in unescape(s.value) for s in at.success)
+    assert _locked_and_forgotten(at)
+    assert _no_passphrase_in_session(at, OLD_PASSPHRASE)
+
+
+def test_a_relock_forgets_everything_unlocking_learned(fast_kdf, tmp_path, monkeypatch):
+    at = _unlock_with_same_passphrase_old(fast_kdf, tmp_path, monkeypatch)
+    vault.delete_vault(tmp_path / "lisa")
+    vault.Vault.create("another passphrase!", tmp_path / "lisa", fast_kdf)
+    at.run()
+    assert any("locked" in e.value for e in at.error)
+    assert _locked_and_forgotten(at)
+
+
+def test_a_history_that_went_away_forgets_everything_unlocking_learned(
+    fast_kdf, tmp_path, monkeypatch
+):
+    at = _unlock_with_same_passphrase_old(fast_kdf, tmp_path, monkeypatch)
+    vault.delete_vault(tmp_path / "lisa")
+    vault.delete_vault(tmp_path / "moodcheck")
+    at.run()
+    assert any("No saved history yet" in i.value for i in at.info)
+    assert _locked_and_forgotten(at)
+
+
+@pytest.mark.parametrize("wrong", ["delete-confirm", "delete-pass"])
+def test_a_typed_delete_passphrase_is_cleared_when_the_delete_fails(
+    wrong, fast_kdf, tmp_path, monkeypatch
+):
+    _default_location(tmp_path, monkeypatch)
+    make_history(fast_kdf, tmp_path / "lisa")
+    _old_history(fast_kdf, tmp_path)
+    at = start("History")
+    confirm = "delete" if wrong == "delete-confirm" else "DELETE"
+    typed = PASSPHRASE if wrong == "delete-confirm" else "not the passphrase"
+    at.text_input(key="delete-confirm").set_value(confirm)
+    at.text_input(key="delete-pass").set_value(typed)
+    at.text_input(key="delete-old-pass").set_value(OLD_PASSPHRASE)
+    button(at, "Delete my history").click().run()
+    assert any("Not deleted" in unescape(e.value) for e in at.error)
+    assert (tmp_path / "lisa" / "history.lisa").exists()
+    assert at.session_state["delete-pass"] == "" and at.session_state["delete-old-pass"] == ""
+    assert _no_passphrase_in_session(at, typed, OLD_PASSPHRASE)
+
+
+def _two_old_histories(fast_kdf, tmp_path, same):
+    """moodcheck holds both history names; ``same`` was made with the unlock passphrase, the
+    other one with another passphrase."""
+    old = tmp_path / "moodcheck"
+    other = "history.mcv" if same == "history.lisa" else "history.lisa"
+    vault.Vault.create(OLD_PASSPHRASE, old, fast_kdf).add(MEASURES["phq9"].score([1] * 9, 0))
+    (old / "history.lisa").rename(old / "held")
+    vault.Vault.create(PASSPHRASE, old, fast_kdf).add(MEASURES["phq9"].score([2] * 9, 0))
+    (old / "history.lisa").rename(old / same)
+    (old / "held").rename(old / other)
+    return old / same, old / other
+
+
+@pytest.mark.parametrize("same", ["history.lisa", "history.mcv"])
+def test_each_old_history_file_needs_its_own_proof(same, fast_kdf, tmp_path, monkeypatch):
+    """Two history files in the old folder with two passphrases: the one the unlock
+    passphrase opens goes, the other must stay (it used to be wiped unchecked)."""
+    _default_location(tmp_path, monkeypatch)
+    make_history(fast_kdf, tmp_path / "lisa")
+    mine, theirs = _two_old_histories(fast_kdf, tmp_path, same)
+    before = theirs.read_bytes()
+    at = start("History")
+    unlock(at)
+    assert list(at.session_state["old_proven"]) == [str(mine)]
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    assert not at.exception
+    assert not (tmp_path / "lisa" / "history.lisa").exists()
+    assert not mine.exists()
+    assert theirs.read_bytes() == before
+    texts = [unescape(w.value) for w in at.warning]
+    assert any("NOT everything was deleted" in t and str(theirs) in t for t in texts)
+    assert not any(str(mine) in t for t in texts)
+    assert not at.success and not any("Deleted." in t for t in _all_messages(at))
+    # the message says "Lisa now uses it" only for the file Lisa would really open next
+    uses = vault.remaining_history() == theirs
+    assert any(("Lisa now uses it" in t) == uses for t in texts)
+    # the delete itself forgets the proof, also when a history is still there to show
+    assert _locked_and_forgotten(at)
+
+
+def test_both_old_history_files_go_when_each_passphrase_is_given(fast_kdf, tmp_path, monkeypatch):
+    _default_location(tmp_path, monkeypatch)
+    make_history(fast_kdf, tmp_path / "lisa")
+    mine, theirs = _two_old_histories(fast_kdf, tmp_path, "history.mcv")
+    at = start("History")
+    unlock(at)
+    at.text_input(key="delete-old-pass").set_value(OLD_PASSPHRASE)
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    assert not mine.exists() and not theirs.exists()
+    assert any("Deleted." in unescape(s.value) for s in at.success) and not at.warning
+
+
+def test_an_old_history_swapped_after_unlock_is_not_deleted_on_the_old_proof(
+    fast_kdf, tmp_path, monkeypatch
+):
+    at = _unlock_with_same_passphrase_old(fast_kdf, tmp_path, monkeypatch)
+    old = tmp_path / "moodcheck"
+    vault.delete_vault(old)
+    _old_history(fast_kdf, tmp_path)  # another history, another passphrase, same name
+    before = (old / "history.mcv").read_bytes()
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    assert (old / "history.mcv").read_bytes() == before
+    assert not at.success
+    assert any("type its passphrase" in unescape(w.value) for w in at.warning)
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs permission bits")
+def test_an_old_folder_lisa_refuses_is_reported_as_a_folder_problem_not_a_damaged_file(
+    fast_kdf, tmp_path, monkeypatch
+):
+    """An old folder other users can read: the file is fine, the folder is not. The message
+    must give that reason and the fix, not claim that no passphrase can open the file."""
+    _default_location(tmp_path, monkeypatch)
+    make_history(fast_kdf, tmp_path / "lisa")
+    _old_history(fast_kdf, tmp_path, PASSPHRASE)
+    old = tmp_path / "moodcheck"
+    old.chmod(0o755)
+    at = start("History")
+    unlock(at)
+    assert dict(at.session_state["old_proven"]) == {}
+    at.text_input(key="delete-old-pass").set_value(PASSPHRASE)
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    assert not at.exception
+    assert (old / "history.mcv").exists()
+    texts = [unescape(w.value) for w in at.warning]
+    assert any(
+        "NOT everything was deleted" in t
+        and "can be read by other users" in t
+        and f"chmod 700 {old}" in t
+        and "permissions" in t
+        and "no passphrase can show" not in t
+        and "cannot open that file" not in t
+        for t in texts
+    )
+    assert not at.success and not any("Deleted." in t for t in _all_messages(at))
+    # after the fix the message asks for, the same click deletes it
+    old.chmod(0o700)
+    at.text_input(key="delete-pass").set_value(PASSPHRASE)
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    assert not (old / "history.mcv").exists()
+
+
+@pytest.mark.skipif(not hasattr(os, "symlink"), reason="needs symlinks")
+def test_a_linked_old_history_file_is_kept_and_the_message_says_it_is_a_link(
+    fast_kdf, tmp_path, monkeypatch
+):
+    _default_location(tmp_path, monkeypatch)
+    make_history(fast_kdf, tmp_path / "lisa")
+    outside = tmp_path / "outside"
+    make_history(fast_kdf, outside)  # same passphrase: only the link check can stop a delete
+    target = outside / "history.lisa"
+    before = target.read_bytes()
+    old = tmp_path / "moodcheck"
+    old.mkdir(mode=0o700)
+    (old / "history.mcv").symlink_to(target)
+    (old / ".history.mcv.abc.tmp").write_bytes(b"z")
+    at = start("History")
+    unlock(at)
+    assert dict(at.session_state["old_proven"]) == {}
+    at.text_input(key="delete-old-pass").set_value(PASSPHRASE)
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    assert not at.exception
+    assert (old / "history.mcv").is_symlink() and target.read_bytes() == before
+    assert not (old / ".history.mcv.abc.tmp").exists()
+    texts = [unescape(w.value) for w in at.warning]
+    assert any(
+        "NOT everything was deleted" in t
+        and "That file is a symbolic link" in t
+        and "Remove the link yourself" in t
+        and "type its passphrase" not in t
+        and "cannot open that file" not in t
+        for t in texts
+    )
+    assert not at.success and not any("Deleted." in t for t in _all_messages(at))
+
+
+@pytest.mark.parametrize("error", [vault.VaultLocationError("cannot read it"), OSError("no")])
+def test_history_page_survives_a_folder_that_turns_unreadable_while_drawing(
+    error, fast_kdf, isolated_data_dir, monkeypatch
+):
+    def boom():
+        raise error
+
+    make_history(fast_kdf, isolated_data_dir)
+    monkeypatch.setattr(vault, "other_default_dir", boom)
+    at = start("History")
+    assert not at.exception
+    unlock(at)
+    assert "vault" in at.session_state and dict(at.session_state["old_proven"]) == {}
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    assert not at.exception
 
 
 def test_old_history_with_another_passphrase_is_kept_and_reported(fast_kdf, tmp_path, monkeypatch):

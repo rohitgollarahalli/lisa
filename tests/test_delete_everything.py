@@ -548,9 +548,143 @@ def test_old_history_is_kept_when_told_to_but_temp_and_lock_files_go(both_folder
     old = both_folders / "moodcheck"
     (old / ".history.mcv.abc.tmp").write_bytes(b"z")
     (old / vault.LOCK_NAME).write_bytes(b"")
-    assert vault.delete_vault(delete_old_history=False) is True
+    assert vault.delete_vault(keep_old_history=["history.mcv"]) is True
     assert not (both_folders / "lisa" / "history.lisa").exists()
     assert sorted(p.name for p in old.iterdir()) == ["history.mcv"]
+
+
+@pytest.mark.parametrize("keep", ["history.lisa", "history.mcv"])
+def test_only_the_named_old_history_file_is_kept(both_folders, keep):
+    old = both_folders / "moodcheck"
+    (old / "history.lisa").write_bytes(b"second")
+    assert vault.delete_vault(keep_old_history=[keep]) is True
+    assert sorted(p.name for p in old.iterdir()) == [keep]
+    assert not (both_folders / "lisa" / "history.lisa").exists()
+
+
+def test_keeping_never_applies_to_the_folder_in_use(both_folders):
+    assert vault.delete_vault(keep_old_history=["history.lisa", "history.mcv"]) is True
+    assert not (both_folders / "lisa" / "history.lisa").exists()
+    assert (both_folders / "moodcheck" / "history.mcv").exists()
+
+
+def test_passphrase_proof_checks_the_named_file_only(tmp_path, fast_kdf):
+    d = tmp_path / "lisa"
+    Vault.create(PASS, d, fast_kdf).add(_result())
+    Vault.create("another long passphrase", tmp_path / "b", fast_kdf).add(_result())
+    (tmp_path / "b" / "history.lisa").rename(d / "history.mcv")
+    assert vault.history_files(d) == [d / "history.lisa", d / "history.mcv"]
+    proof = vault.passphrase_proof(d / "history.lisa", PASS)
+    assert proof == vault.file_fingerprint(d / "history.lisa")
+    assert PASS not in proof and len(proof) == 64
+    with pytest.raises(vault.WrongPassphraseError):
+        vault.passphrase_proof(d / "history.mcv", PASS)
+    assert vault.passphrase_proof(d / "history.mcv", "another long passphrase")
+    Vault.open(PASS, d).add(_result())  # the file changed: the old proof no longer matches
+    assert vault.file_fingerprint(d / "history.lisa") != proof
+    assert vault.file_fingerprint(d / "nothing") is None
+
+
+def test_check_history_file_tells_a_bad_folder_from_a_bad_file(tmp_path, fast_kdf):
+    d = tmp_path / "lisa"
+    Vault.create(PASS, d, fast_kdf)
+    vault.check_history_file(d / "history.lisa")
+    (d / "history.mcv").write_bytes(b"not a history")
+    with pytest.raises(vault.VaultCorruptError):
+        vault.check_history_file(d / "history.mcv")
+    if os.name == "posix":
+        d.chmod(0o755)
+        with pytest.raises(vault.VaultLocationError, match="chmod 700"):
+            vault.check_history_file(d / "history.lisa")
+        with pytest.raises(vault.VaultLocationError, match="chmod 700"):
+            vault.passphrase_proof(d / "history.lisa", PASS)
+
+
+# Windows cannot run here: its ``lstat`` results are simulated.
+_REPARSE = 0x400
+_JUNCTION, _SYMLINK, _CLOUD = 0xA0000003, 0xA000000C, 0x9000001A
+
+
+def _winstat(attributes, tag=None):
+    from types import SimpleNamespace
+
+    info = SimpleNamespace(st_mode=0o040700, st_file_attributes=attributes)
+    if tag is not None:
+        info.st_reparse_tag = tag
+    return info
+
+
+@pytest.mark.parametrize(
+    ("info", "link"),
+    [
+        (_winstat(0x10, 0), False),  # a plain directory
+        (_winstat(0x10 | _REPARSE, _JUNCTION), True),
+        (_winstat(0x10 | _REPARSE, _SYMLINK), True),
+        (_winstat(0x10 | _REPARSE, _CLOUD), False),  # a synced folder is not a link
+        (_winstat(0x10 | _REPARSE), True),  # tag unknown: the safe side
+        (_winstat(0x10, _JUNCTION), False),  # a stale tag without the attribute
+    ],
+)
+def test_windows_reparse_data_decides_what_is_a_link(info, link):
+    assert vault._is_reparse_link(info) is link
+
+
+def _old_windows(monkeypatch, stats):
+    """Pretend to be Windows on Python 3.10/3.11: no ``Path.is_junction``, and ``os.lstat``
+    answers from ``stats`` for the paths named there."""
+    real = os.lstat
+    monkeypatch.delattr(Path, "is_junction", raising=False)
+    monkeypatch.setattr(vault.sys, "platform", "win32")
+    monkeypatch.setattr(vault.os, "lstat", lambda p, *a, **k: stats.get(str(p)) or real(p, *a, **k))
+
+
+def test_a_junction_is_found_without_is_junction(both_folders, monkeypatch):
+    old = both_folders / "moodcheck"
+    _old_windows(monkeypatch, {str(old): _winstat(0x10 | _REPARSE, _JUNCTION)})
+    assert not hasattr(Path, "is_junction")
+    assert vault._is_link(old) is True
+    assert vault._is_link(both_folders / "lisa") is False
+
+
+def test_a_plain_folder_whose_resolved_name_is_spelled_differently_is_not_a_link(
+    both_folders, monkeypatch
+):
+    """``C:\\Users\\RUNNER~1\\...`` resolves to the long name, and letter case can differ:
+    comparing the text of resolved paths called such a folder a link and refused the delete."""
+    old = both_folders / "moodcheck"
+    _old_windows(monkeypatch, {str(old): _winstat(0x10, 0)})
+    real = os.path.realpath
+    monkeypatch.setattr(vault.os.path, "realpath", lambda p, *a, **k: real(p, *a, **k).upper())
+    assert vault._is_link(old) is False
+
+
+def test_a_folder_that_cannot_be_examined_is_not_called_a_link(both_folders, monkeypatch):
+    def refuse(path, *a, **k):
+        raise PermissionError(13, "Access is denied")
+
+    _old_windows(monkeypatch, {})
+    monkeypatch.setattr(vault.os, "lstat", refuse)
+    # ``Path.is_symlink`` answers first and swallows the error; the fallback must too
+    assert vault._is_link(both_folders / "nowhere") is False
+
+
+@symlinks
+def test_remaining_text_for_a_linked_folder_talks_about_the_link_not_a_file(tmp_path):
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "history.mcv").write_bytes(b"y")
+    link = tmp_path / "moodcheck"
+    link.symlink_to(real, target_is_directory=True)
+    text = vault.remaining_text(link / "history.mcv")
+    assert f"The folder {link} is a link" in text and "Remove that link yourself" in text
+    assert "Delete that file yourself" not in text and "delete that file yourself" not in text
+    (tmp_path / "lisa").mkdir()
+    (tmp_path / "lisa" / "history.mcv").symlink_to(real / "history.mcv")
+    text = vault.remaining_text(tmp_path / "lisa" / "history.mcv")
+    assert "That file is a symbolic link" in text and "Remove the link yourself" in text
+    plain = vault.remaining_text(real / "history.mcv")
+    assert "delete that file yourself" in plain and "permissions" in plain
+    assert "symbolic link" not in plain and "is a link" not in plain
 
 
 def test_a_junction_is_not_followed(both_folders, monkeypatch):
