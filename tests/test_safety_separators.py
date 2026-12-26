@@ -566,9 +566,11 @@ def test_an_underscore_before_a_full_stop_still_reads_as_a_space():
 
 
 def test_the_reply_screen_does_not_keep_the_text_in_a_cache():
+    from lisa_companion.danger import _readings
     from lisa_companion.safety import _reply_prepare
 
     assert not hasattr(_reply_prepare, "cache_info")
+    assert not hasattr(_readings, "cache_info")  # the danger screen keeps no message either
 
 
 @pytest.mark.parametrize("name", HOSTILE)
@@ -606,4 +608,17 @@ def test_garbled_threats_master_flagged_are_still_flagged(text):
     ],
 )
 def test_doubly_garbled_goodbyes_master_flagged_are_still_flagged(text):
+    assert is_crisis(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I should just end it_.",
+        "should I just end it_?",
+        "I want it all to end_!",
+        "je vais en finir_.",
+    ],
+)
+def test_an_underscore_before_a_stop_still_lets_the_end_of_sentence_patterns_match(text):
     assert is_crisis(text)

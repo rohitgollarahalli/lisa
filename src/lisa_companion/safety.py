@@ -908,22 +908,26 @@ _BETWEEN_LETTERS_RE = re.compile(r"(?<=[a-z])[.\-_*](?=[a-z])")
 # ``_normalise``), so the result has too, and both patterns take a run in one step.
 _UNDERSCORE_RUN_RE = re.compile(r"__+")
 _UNDERSCORES_RE = re.compile(r" ?_[ _]*")
-# An underscore right before "." "!" or "?" is not a sentence end: "back_." stays a word and a
-# mark, so an idiom guard that needs the sentence to end there does not fire on it (#108).
 # U+FFFC (object replacement character) is neither a letter nor white space.
 _MARK = "\ufffc"
 
 
-def _underscores_to_spaces(text: str) -> str:
+def _underscores_to_spaces(text: str, *, mark: bool = False) -> str:
     # One pass, each run taken whole (a lookahead after a long run backtracks, which is slow).
-    return _UNDERSCORES_RE.sub(_separator_to_space, text)
+    return _UNDERSCORES_RE.sub(_separator_to_marked if mark else _separator_to_space, text)
 
 
 def _separator_to_space(match: re.Match[str]) -> str:
-    """A run of invisible characters and underscores as a space, but not the end of a sentence
-    when an underscore stands right before "." "!" or "?" ("back_.")."""
-    run = match.group(0)
-    if "_" in run and match.string[match.end() : match.end() + 1] in (".", "!", "?"):
+    """A run of invisible characters and underscores as a space."""
+    return " "
+
+
+def _separator_to_marked(match: re.Match[str]) -> str:
+    """The same, but an underscore right before "." "!" or "?" is not a sentence end ("back_."
+    stays a word and a mark), so an idiom guard that needs the sentence to end there does not
+    fire on it (#108). This is an extra reading: the plain space one is always tried too, since
+    other patterns need the end of the sentence ("I should just end it_.")."""
+    if "_" in match.group(0) and match.string[match.end() : match.end() + 1] in (".", "!", "?"):
         return " " + _MARK
     return " "
 
@@ -964,8 +968,9 @@ def _separator_readings(text: str, *, typed: bool = True) -> tuple[str, ...]:
     if not _INVISIBLE_OR_UNDERSCORE_RE.search(text):
         return ()
     all_spaced = _INVISIBLE_OR_UNDERSCORE_RE.sub(_separator_to_space, text)
+    all_marked = _INVISIBLE_OR_UNDERSCORE_RE.sub(_separator_to_marked, text)
     if not _INVISIBLE_RE.search(text):
-        return (all_spaced,)
+        return tuple(dict.fromkeys((all_spaced, all_marked)))
     spaced = _INVISIBLE_RE.sub(" ", text)
     marked = _INVISIBLE_RE.sub("_", text) if typed else spaced
     no_legacy = _LEGACY_ZERO_WIDTH_RE.sub("", text)
@@ -973,7 +978,7 @@ def _separator_readings(text: str, *, typed: bool = True) -> tuple[str, ...]:
     legacy_marks = _INVISIBLE_RE.sub(_mark_or_space, _INVISIBLE_MARKS_RE.sub("", no_legacy))
     # The text with the invisible characters dropped is the first reading, already screened.
     own = _INVISIBLE_RE.sub("", text)
-    readings = dict.fromkeys((spaced, all_spaced, marked, legacy, legacy_marks))
+    readings = dict.fromkeys((spaced, all_spaced, all_marked, marked, legacy, legacy_marks))
     return tuple(r for r in readings if r != own)
 
 
@@ -1079,6 +1084,16 @@ def _repair_split_words(text: str) -> str:
 
 
 def _readings(text: str) -> tuple[str, ...]:
+    """The readings of ``text`` (see ``_readings_of``), and, when an underscore stands right
+    before ".", "!" or "?", the same read with that underscore kept as a mark."""
+    plain = _readings_of(text, mark=False)
+    if "_" not in text:
+        return plain
+    marked = _readings_of(text, mark=True)
+    return plain if marked == plain else tuple(dict.fromkeys((*plain, *marked)))
+
+
+def _readings_of(text: str, *, mark: bool) -> tuple[str, ...]:
     """Two or three ways to read ".", "-", "_" and "*" between two letters.
 
     Underscores anywhere else ("die_", "_2nite", "die_.") are a space in every reading, and
@@ -1105,9 +1120,9 @@ def _readings(text: str) -> tuple[str, ...]:
         repaired = _repair_split_words(text)
     else:
         text = _UNDERSCORE_RUN_RE.sub("_", text)
-        joined = _underscores_to_spaces(_BETWEEN_LETTERS_RE.sub("", text))
-        spelled = _underscores_to_spaces(_join_spelled_out(text))
-        repaired = _underscores_to_spaces(_repair_split_words(text))
+        joined = _underscores_to_spaces(_BETWEEN_LETTERS_RE.sub("", text), mark=mark)
+        spelled = _underscores_to_spaces(_join_spelled_out(text), mark=mark)
+        repaired = _underscores_to_spaces(_repair_split_words(text), mark=mark)
         if spelled == repaired == joined:  # "die_", "myself__goodbye"
             return (spelled,)
     if repaired == spelled:

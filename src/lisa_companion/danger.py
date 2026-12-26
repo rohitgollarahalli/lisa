@@ -12,7 +12,6 @@ wording about hurting someone *and* oneself is handed to the crisis reply too.
 from __future__ import annotations
 
 import re
-from functools import lru_cache
 from typing import Literal
 
 from lisa_companion.safety import (
@@ -541,7 +540,6 @@ _HARM_RE = re.compile("|".join(_HARM_PATTERNS))
 _UNREADABLE = "�"  # same stand-in as conversation.session
 
 
-@lru_cache(maxsize=2)
 def _readings(text: str) -> tuple[str, ...]:
     """The distinct readings of ``text``, built once per message: the chat asks
     ``harm_includes_self`` and then ``needs_danger_reply`` about the same text."""
