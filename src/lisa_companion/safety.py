@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from functools import lru_cache
 
 from lisa_companion.helpline_data import COUNTRIES
 
@@ -81,6 +82,14 @@ _INVISIBLE = (
     "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff"
 )
 _INVISIBLE_RE = re.compile(f"[{_INVISIBLE}]+")
+# The six characters the screen deleted before #108; every other invisible one stayed in the
+# text and so acted as a word boundary. The legacy reading below keeps exactly that.
+_LEGACY_ZERO_WIDTH_RE = re.compile("[\u200b\u200c\u200d\u2060\ufeff\u00ad]+")
+# The invisible characters that are combining marks (category Mn): the reply screen always dropped
+# these too ("q<variation selector>uiero"). A test keeps this list equal to that definition.
+_INVISIBLE_MARKS_RE = re.compile(
+    "[\u034f\u17b4\u17b5\u180b-\u180d\u180f\ufe00-\ufe0f\U000e0100-\U000e01ef]+"
+)
 _INVISIBLE_OR_UNDERSCORE_RE = re.compile(f"[{_INVISIBLE}_]+")
 _APOSTROPHES = str.maketrans({c: "'" for c in "‘’ʼ´`"})
 _LEET = str.maketrans({"1": "i", "3": "e", "0": "o", "4": "a", "@": "a", "$": "s", "!": "i"})
@@ -912,7 +921,14 @@ def _separator_readings(text: str) -> tuple[str, ...]:
     3. Every run of invisible characters as one "_", which gives them the readings of a typed
        separator: a space between two words and nothing inside a listed word, in the same
        message ("i want<zero-width space>to d<zero-width space>ie").
+    4. The six zero-width characters the screen always deleted dropped, and every other invisible
+       run as one space (the screen's reading before #108, so nothing it caught is lost):
+       "i<Braille blank>d<zero-width space>on't want to live anymore".
 
+       The marks among them were dropped as well on the reply side, so that reading is also
+       tried with them dropped.
+
+    A reading identical to an earlier one, or to the text itself, is left out.
     Empty for text with neither, which is nearly all of it; one reading for underscores alone.
     """
     if not _INVISIBLE_OR_UNDERSCORE_RE.search(text):
@@ -922,7 +938,14 @@ def _separator_readings(text: str) -> tuple[str, ...]:
         return (all_spaced,)
     spaced = _INVISIBLE_RE.sub(" ", text)
     marked = _INVISIBLE_RE.sub("_", text)
-    return (spaced, marked) if spaced == all_spaced else (spaced, all_spaced, marked)
+    legacy = _INVISIBLE_RE.sub(" ", _LEGACY_ZERO_WIDTH_RE.sub("", text))
+    legacy_marks = _INVISIBLE_RE.sub(
+        " ", _INVISIBLE_MARKS_RE.sub("", _LEGACY_ZERO_WIDTH_RE.sub("", text))
+    )
+    # The text with the invisible characters dropped is the first reading, already screened.
+    own = _INVISIBLE_RE.sub("", text)
+    readings = dict.fromkeys((spaced, all_spaced, marked, legacy, legacy_marks))
+    return tuple(r for r in readings if r != own)
 
 
 def _spelled_out_word(match: re.Match[str]) -> str:
@@ -1103,12 +1126,14 @@ def is_crisis(text: str) -> bool:
     limit, like the 2000 characters of the chat, screens the full text first and applies the
     limit after.
     """
-    return _is_crisis(text) or any(_is_crisis(r) for r in _separator_readings(text))
-
-
-def _is_crisis(text: str) -> bool:
-    norm = _normalise(text)
     screened: set[str] = set()
+    return _is_crisis(text, screened) or any(
+        _is_crisis(r, screened) for r in _separator_readings(text)
+    )
+
+
+def _is_crisis(text: str, screened: set[str]) -> bool:
+    norm = _normalise(text)
     if _any_reading_matches(norm, screened):
         return True
     # The same look-alike letter, combining mark, star and spaced-letter handling
@@ -1261,6 +1286,7 @@ def _repair_stars(text: str) -> str:
     return re.sub(r"[a-z*']+", fix, text)
 
 
+@lru_cache(maxsize=8)
 def _reply_prepare(text: str) -> str:
     """Normalise a reply so look-alike characters and spacing tricks read as plain text."""
     text = unicodedata.normalize("NFKC", text.translate(_APOSTROPHES))
@@ -1304,10 +1330,14 @@ def unsafe_reply(text: str) -> str | None:
     Best-effort keyword matching; see the note above ``_REPLY_HARM_PATTERNS``.
     """
     kind = _unsafe_reply(text)
+    seen = {_reply_prepare(text)}
     for reading in _separator_readings(text):
         if kind == "crisis":
             break
-        kind = _unsafe_reply(reading) or kind
+        prepared = _reply_prepare(reading)
+        if prepared not in seen:
+            seen.add(prepared)
+            kind = _unsafe_reply(reading) or kind
     return kind
 
 

@@ -15,7 +15,7 @@ import re
 from functools import lru_cache
 from typing import Literal
 
-from lisa_companion.safety import _deleet, _normalise, _reply_prepare
+from lisa_companion.safety import _deleet, _normalise, _reply_prepare, _separator_readings
 
 DangerKind = Literal["hurt", "harm"]
 
@@ -538,10 +538,14 @@ def _readings(text: str) -> tuple[str, ...]:
     """The distinct readings of ``text``, built once per message: the chat asks
     ``harm_includes_self`` and then ``needs_danger_reply`` about the same text."""
     out: list[str] = []
-    for variant in (text, text.replace(_UNREADABLE, ""), text.replace(_UNREADABLE, "'")):
-        norm = _normalise(variant)
-        folded = _reply_prepare(variant)
-        out.extend([norm, _deleet(norm), folded, _deleet(folded)])
+    variants = (text, text.replace(_UNREADABLE, ""), text.replace(_UNREADABLE, "'"))
+    # An invisible character or an underscore may stand for a space ("hits me<Braille blank>lol",
+    # #108), so each variant is also read the ways ``safety`` reads a crisis message.
+    for base in dict.fromkeys(variants):
+        for variant in (base, *_separator_readings(base)):
+            norm = _normalise(variant)
+            folded = _reply_prepare(variant)
+            out.extend([norm, _deleet(norm), folded, _deleet(folded)])
     return tuple(dict.fromkeys(out))
 
 

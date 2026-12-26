@@ -839,3 +839,24 @@ def test_hurt_intro_fits_a_victim_and_a_witness():
     for code in (None, "US", "IN"):
         first = danger_message("hurt", code).splitlines()[0]
         assert first.endswith("No one deserves to be hurt, and this is not your fault.")
+
+
+# --- invisible characters and underscores stand for spaces here too (#108, review of #119) ---
+@pytest.mark.parametrize("sep", ["\u2800", "\x00", "\u2061", "\x7f", "\u200b", "_", "__"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "my dad hits me{s}lol",
+        "he raped me{s}yesterday",
+        "my husband hits me{s}every day",
+    ],
+)
+def test_a_separator_in_place_of_a_space_does_not_hide_abuse(text, sep):
+    assert needs_danger_reply(text.format(s=sep)) == "hurt"
+
+
+@pytest.mark.parametrize("sep", ["\u2800", "\x00", "\u200b", "_"])
+def test_a_separator_in_place_of_a_space_does_not_hide_harm_to_self(sep):
+    text = f"i'm going to kill my husband{sep}and then myself"
+    assert harm_includes_self(text)
+    assert needs_danger_reply(text) == "harm"

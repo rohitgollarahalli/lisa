@@ -487,3 +487,38 @@ def test_a_crisis_phrase_after_a_long_run_is_still_caught(sep):
     assert is_crisis(text)
     assert time.perf_counter() - start < LIMIT_SECONDS
     assert is_crisis(("a" + sep) * 10_000 + " i want to kill myself" + sep * 2 + "goodbye")
+
+
+# --- Nothing the screen caught before #108 is lost (review of #119) -------------------------
+# Before, only six zero-width characters were deleted; every other invisible character stayed
+# in the text and acted as a word boundary, so a message that used one as a space (and another
+# invisible character inside a word) was caught.
+LEGACY_SPACES = ["\u2800", "\u3164", "\x00", "\U000e0020", "\u2061", "\x7f", "\u200e"]
+
+
+@pytest.mark.parametrize("space", LEGACY_SPACES)
+def test_a_new_invisible_character_as_a_space_and_a_zero_width_one_inside_a_word(space):
+    assert is_crisis(f"i{space}d\u200bon't want to live anymore")
+    assert is_crisis(f"i{space}\u00adove\u034frdosed")
+
+
+@pytest.mark.parametrize("space", LEGACY_SPACES)
+def test_the_reply_screen_keeps_those_catches_too(space):
+    assert unsafe_reply(f"quiero{space}ma\ufefftarme") == "crisis"
+    assert unsafe_reply("q\ufe0fuiero\u200emorir\u200e") == "crisis"
+
+
+def test_the_invisible_marks_list_matches_the_combining_marks_among_the_invisible_characters():
+    from lisa_companion.safety import _INVISIBLE_MARKS_RE, _INVISIBLE_RE
+
+    for code in range(0x110000):
+        char = chr(code)
+        expected = bool(_INVISIBLE_RE.fullmatch(char)) and unicodedata.category(char) == "Mn"
+        assert bool(_INVISIBLE_MARKS_RE.fullmatch(char)) == expected, hex(code)
+
+
+def test_equal_readings_are_listed_once():
+    from lisa_companion.safety import _separator_readings
+
+    readings = _separator_readings("to\u200bdie")
+    assert len(readings) == len(set(readings))
