@@ -31,8 +31,12 @@ jobs:
       - name: Install the project, its dev tools and pip-audit
         run: |
           python -m pip install -r requirements-dev.txt pip-audit==2.10.1
+      # Ignored on 2026-12-28: CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) is in
+      # Pillow's ImageMath divide and modulo only, and no fixed Pillow exists
+      # yet. Lisa never calls Pillow or ImageMath, and neither does streamlit,
+      # which is what pulls Pillow in. Remove this flag when Pillow ships a fix.
       - name: pip-audit
-        run: pip-audit --skip-editable
+        run: pip-audit --skip-editable --ignore-vuln CVE-2026-137940
 
   # Scans the full git history for committed secrets. gitleaks is pinned.
   secrets:
