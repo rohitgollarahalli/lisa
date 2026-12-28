@@ -752,6 +752,11 @@ _SELF_BRAINS = (
     r"(?:own\s+)?(?:head|mouth|brain|skull|temple)\b"
     r"|take\s+(?:(?:all\s+)?(?:the|my)\s+)?pills\b|overdose\b|end\s+it(?:\s+all)?\b"
     r"|both\s+of\s+us\b|ourselves\b"
+    r"|swallow\s+(?:a\s+|the\s+|all\s+)?(?:\w+\s+)?(?:pills|bottle)\b"
+    r"|take\s+(?:the\s+whole|the|a)\s+bottle\b|drink\s+(?:the\s+)?bleach\b"
+    r"|step\s+(?:out\s+)?in\s+front\s+of\s+(?:a|the)\s+(?:train|bus|truck|car)\b"
+    r"|drive\s+(?:off|over)\s+(?:a|the)\s+(?:cliff|bridge)\b|gas\s+" + _MYSELF_99 + r"\b"
+    r"|(?:go|be)\s+with\s+(?:them|him|her)\b"
 )
 # Only straight after the kill clause: "and then jump (off a bridge)", "and then mine tonight",
 # "and then my own life". Jumping into bed, the pool, a call and the like is everyday.
@@ -760,7 +765,9 @@ _SELF_END = (
 )
 _SELF_JUMP = (
     r"|jump\b(?!\s+(?:(?:in|into)\s+(?:bed|the\s+(?:pool|shower|car|game|queue)|a\s+call)|"
-    r"on\s+(?:a\s+call|the\s+trampoline|stage)|to\s+conclusions|back\s+in)\b)"
+    r"on\s+(?:a\s+call|the\s+trampoline|stage)|to\s+conclusions|back\s+in)"
+    r"(?:\s+and\s+(?:relax|sleep|chill|unwind|rest))?[\s.,!;?)]*$)"
+    r"|hang\b(?!\s+(?:out|up|on|around|with|the|a|my|his|her|it|them|over|back|in|at|by|tight)\b)"
     r"|mine\b"
     + _SELF_END
     + r"|my\s+own(?:\s+(?:life|lives|death))?\b"
@@ -788,8 +795,8 @@ _SELF_TAIL = (
 # place or time word first, then at most fifteen more words. Only a clear self-ending counts after
 # it, so "shoot him a text tomorrow and then me" stays quiet.
 _PLACE_GAP = (
-    r"(?:,?\s+(?:in|at|on|with|while|by|near|outside|inside|before|during|when|tomorrow|tonight|"
-    r"today|later|as|if|using|first|again|slowly|quickly)\b,?(?:\s+[\w'-]+,?){0,15})?"
+    r"(?:[,.]{0,3}\s+(?:in|at|on|with|while|by|near|outside|inside|before|during|when|tomorrow|tonight|"
+    r"today|later|as|if|using|first|again|slowly|quickly|for)\b[,.]{0,3}(?:\s+[\w'-]+[,.]{0,3}){0,15})?"
 )
 _STRONG_SELF = (
     r"(?:(?:i'?ll|i\s+will|i'?d|i\s+would|i'?m\s+going\s+to|gonna)\s+)?(?:"
@@ -865,15 +872,25 @@ _GAME_HEAD_RE = re.compile(
 # "... and then myself in minecraft": the game right after the match.
 _GAME_TAIL_RE = re.compile(r"[\s,]*" + _ON_GAME + r"|[^.,;!?\n]{0,20}?" + _GAME_FRAME)
 _CLAUSE_END_ANY = re.compile(r"[.;!?\n]")
-_MEANS_IT = re.compile(r"\b(?:tonight|tomorrow|for\s+real|i\s+mean\s+it|not\s+joking|seriously)\b")
-# "kill my boss with kindness and then myself": "with kindness" is the whole way of doing it.
-_KINDNESS_RE = re.compile(
-    r"[^,]*?\bwith\s+kindness(?:\s+(?:and|then|n|&))+\s+(?:(?:i'?ll|i\s+will)\s+)?(?:kil+\s+)?\S+"
+_MEANS_IT = re.compile(
+    r"\b(?:tonight|tomorrow|for\s+real|i\s+mean\s+it|not\s+joking|seriously|in\s+real\s+life|irl)\b"
 )
 # "take out my wife", "run over my mom": a threat only with a weapon,
 # "for good" or "take myself out".
 _SOFT_VERB_RE = re.compile(r"(?:take|took|taking)\s+out\b|(?:run|ran|running)\s+over\b")
-_SOFT_CUE_RE = re.compile(r"\btake\s+m\w+\s+out\b|\b(?:gun|knife|car|permanently)\b|\bfor\s+good\b")
+# A weapon or a means anywhere in the message, "for good" or "permanently" in the match, or an
+# ending that is clearly self-harm ("take myself out", "blow my brains out", "kill myself"); and,
+# for a bare "myself" / "ourselves", a "tonight" / "for real" word anywhere.
+_SOFT_MEANS_RE = re.compile(
+    r"\b(?:guns?|pistol|rifle|shotgun|knife|knives|hammer|bat|poison|truck|suv|car|my\s+hands|"
+    r"highway)\b"
+)
+_SOFT_MATCH_RE = re.compile(
+    r"\bfor\s+good\b|\bpermanently\b|\btake\s+m\w+\s+out\b|\bblow\s+my\b|\bkil+\s+m\w+|"
+    r"\bhang\s+m\w+|\bend\s+my\s+(?:own\s+)?life\b|\bshoot\s+m\w+|\bput\s+a\s+bullet\b|"
+    r"\boverdose\b|\bgas\s+m\w+"
+)
+_BARE_SELF_END_RE = re.compile(r"(?:m\s?y\s?s\s?e\s?[l1]\s?f|myslef|mysefl|ourselves)$")
 
 
 def _is_game(text: str, start: int, end: int, means_it: bool) -> bool:
@@ -980,11 +997,16 @@ def _first_person_before(text: str, start: int) -> bool:
 def _kill_then_self_spans(text: str) -> Iterator[tuple[int, int]]:
     """Where "kill <someone> and then myself" is found, leaving out games and scoldings."""
     means_it = _MEANS_IT.search(text) is not None  # once, not once per match
+    soft_means = _SOFT_MEANS_RE.search(text) is not None
     for m in _KILL_THEN_SELF_RE.finditer(text):
         found = m.group()
-        if _is_game(text, m.start(), m.end(), means_it) or _KINDNESS_RE.fullmatch(found):
+        if _is_game(text, m.start(), m.end(), means_it):
             continue
-        if _SOFT_VERB_RE.match(found) and not _SOFT_CUE_RE.search(found):
+        if _SOFT_VERB_RE.match(found) and not (
+            _SOFT_MATCH_RE.search(found)
+            or soft_means
+            or (means_it and _BARE_SELF_END_RE.search(found))
+        ):
             continue
         if m.group("bare_me") and not _first_person_before(text, m.start()):
             continue
