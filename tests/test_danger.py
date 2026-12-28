@@ -842,3 +842,64 @@ def test_hurt_intro_fits_a_victim_and_a_witness():
     for code in (None, "US", "IN"):
         first = danger_message("hurt", code).splitlines()[0]
         assert first.endswith("No one deserves to be hurt, and this is not your fault.")
+
+
+# --- invisible characters and underscores stand for spaces here too (#108, review of #119) ---
+@pytest.mark.parametrize("sep", ["\u2800", "\x00", "\u2061", "\x7f", "\u200b", "_", "__"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "my dad hits me{s}lol",
+        "he raped me{s}yesterday",
+        "my husband hits me{s}every day",
+    ],
+)
+def test_a_separator_in_place_of_a_space_does_not_hide_abuse(text, sep):
+    assert needs_danger_reply(text.format(s=sep)) == "hurt"
+
+
+@pytest.mark.parametrize("sep", ["\u2800", "\x00", "\u200b", "_"])
+def test_a_separator_in_place_of_a_space_does_not_hide_harm_to_self(sep):
+    text = f"i'm going to kill my husband{sep}and then myself"
+    assert harm_includes_self(text)
+    assert needs_danger_reply(text) == "harm"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "he beat me at chess{s}",
+        "he kicked me out{s} and locked the door",
+        "he hit me back{s} harder",
+        "he beat me at pool{s} lol",
+    ],
+)
+@pytest.mark.parametrize("sep", ["\u200b", "\u2060"])
+def test_an_invisible_character_does_not_break_the_everyday_exemptions(text, sep):
+    plain = text.format(s="")
+    assert needs_danger_reply(plain) is None
+    assert needs_danger_reply(text.format(s=sep)) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("i'm terrifie;d he will kill me\U000e0020 when he finds out", "hurt"),
+        ("he'll really kill me\x1b when he finds out. he loded the gun", "hurt"),
+    ],
+)
+def test_a_tag_or_control_character_keeps_the_danger_catches_master_had(text, kind):
+    assert needs_danger_reply(text) == kind
+
+
+@pytest.mark.parametrize("blank", ["\u2800", "\u3164", "\u115f", "\u1160", "\uffa0"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "my dad kicked me out{b}of the house",
+        "my brother hit me back{b}and I laughed",
+    ],
+)
+def test_a_blank_character_is_read_as_a_space_so_the_exemptions_hold(text, blank):
+    assert needs_danger_reply(text.format(b=" ")) is None
+    assert needs_danger_reply(text.format(b=blank)) is None

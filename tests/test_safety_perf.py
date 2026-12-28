@@ -198,15 +198,11 @@ def test_danger_screen_finishes_quickly(text):
     assert time.perf_counter() - start < DANGER_LIMIT_SECONDS
 
 
-def test_danger_readings_are_distinct_and_built_once_per_message():
+def test_danger_readings_are_distinct():
     from lisa_companion.danger import _readings
 
-    _readings.cache_clear()
     text = "my husband hits me"
     assert len(_readings(text)) == len(set(_readings(text))) == 1
-    needs_danger_reply(text)
-    harm_includes_self(text)
-    assert _readings.cache_info().misses == 1
 
 
 @pytest.mark.parametrize("filler", [".", " ", "...", "!", "-", "*", "?", "\n", "​", ", "])

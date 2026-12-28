@@ -205,8 +205,9 @@ Exactly what is stored, the threat model and how to delete everything:
   - some denials and things that only look like a person: "it's not like my dad hits me", "the
     loss of my dad hits me".
 - **It errs towards false positives.** Showing help to someone who did not need it costs
-  little; missing someone who did costs a lot. It also reads through spacing tricks and
-  look-alike letters ("k i l l", "kіll"), but a determined misspelling can still get past it.
+  little; missing someone who did costs a lot. It also reads through spacing tricks,
+  look-alike letters ("k i l l", "kіll"), underscores ("die_") and invisible characters such
+  as a zero-width space, but a determined misspelling can still get past it.
 - **Helplines are checked per country** (US, CA, GB, IE, AU, IN, NZ, DE, FR, NL), each with a date and
   sources in `src/lisa_companion/helpline_data.py`. They can change; the India number could
   only be confirmed through government press material. For other countries Lisa points to

@@ -13,8 +13,14 @@ model. Known gaps are tracked as strict xfails in ``tests/test_safety.py``.
 
 from __future__ import annotations
 
+import importlib
 import re
 import unicodedata
+from bisect import bisect_left
+from collections.abc import Callable
+from functools import wraps
+from itertools import accumulate
+from typing import Any, TypeVar, cast
 
 from lisa_companion.helpline_data import COUNTRIES
 
@@ -67,7 +73,98 @@ DISCLAIMER = (
     "are in immediate danger, call your local emergency number."
 )
 
-_ZERO_WIDTH = dict.fromkeys(map(ord, "​‌‍⁠﻿­"), None)
+# Characters that show as nothing on the screen (#108): Unicode's "default ignorable" code
+# points (zero-width space and joiners, soft hyphen, word joiner, byte order mark, direction
+# marks, Hangul fillers, variation selectors, tag characters), the control characters that are
+# not white space, and the Braille blank. None of them is white space to ``\s``.
+# One can stand inside a word ("sui<soft hyphen>cide") or in place of a space
+# ("to<zero-width space>die"), so the screens read the text every way: with these dropped
+# (``_normalise``, ``_reply_prepare``) and again as separators (``_separator_readings``).
+_INVISIBLE = (
+    "\x00-\x08\x0e-\x1b\x7f-\x84\x86-\x9f"
+    "\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e"
+    "\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb"
+    "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff"
+)
+_INVISIBLE_RE = re.compile(f"[{_INVISIBLE}]+")
+# The ones that leave a blank on the screen (Braille blank, Hangul fillers): a reader sees a
+# space, so the screens read a space, not nothing ("kicked me out<blank>of the house").
+_BLANKS_RE = re.compile("[\u115f\u1160\u2800\u3164\uffa0]")
+# The six characters the screen deleted before #108; every other invisible one stayed in the
+# text and so acted as a word boundary. The legacy reading below keeps exactly that.
+_LEGACY_ZERO_WIDTH_RE = re.compile("[\u200b\u200c\u200d\u2060\ufeff\u00ad]+")
+# The invisible characters that are combining marks (category Mn): the reply screen always dropped
+# these too ("q<variation selector>uiero"). A test keeps this list equal to that definition.
+_INVISIBLE_MARKS_RE = re.compile(
+    "[\u034f\u17b4\u17b5\u180b-\u180d\u180f\ufe00-\ufe0f\U000e0100-\U000e01ef]+"
+)
+_ZERO_WIDTH = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff\u00ad"), None)
+_UNDERSCORE_BETWEEN_LETTERS_RE = re.compile(r"(?<=[a-z])_(?=[a-z])")
+_INVISIBLE_OR_UNDERSCORE_RE = re.compile(f"[{_INVISIBLE}_]+")
+# A run of them right before "." "!" "?" ";" ":" or ",": the only place ``_separator_to_marked``
+# reads a run differently from a space. Starts at the beginning of a run, so it takes linear time.
+_RUN_BEFORE_PUNCTUATION_RE = re.compile(f"(?<![{_INVISIBLE}_])[{_INVISIBLE}_]+(?=[.!?;:,])")
+
+
+# Work done twice on one message is done once: the screens read a message several ways, and the
+# readings repeat each other. These remembered results hold the message, so they are cleared
+# when a screen returns (``_forgets``): nothing of a message is kept between calls.
+_MEMOS: list[dict[object, object]] = []
+_F = TypeVar("_F", bound=Callable[..., Any])
+
+
+def _memo(limit: int = 32) -> Callable[[_F], _F]:
+    def decorate(function: _F) -> _F:
+        store: dict[object, object] = {}
+        _MEMOS.append(store)
+
+        @wraps(function)
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            key = (args, tuple(kwargs.items())) if kwargs else args
+            try:
+                return store[key]
+            except KeyError:
+                pass
+            result = function(*args, **kwargs)
+            if len(store) >= limit:
+                store.clear()
+            store[key] = result
+            return result
+
+        return cast(_F, wrapper)
+
+    return decorate
+
+
+def forget_text() -> None:
+    """Drop everything the screens remembered about the text they last read."""
+    for store in _MEMOS:
+        store.clear()
+    _DROP_MARKS.clear()
+
+
+def _forgets(function: _F) -> _F:
+    @wraps(function)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return function(*args, **kwargs)
+        finally:
+            forget_text()
+
+    return cast(_F, wrapper)
+
+
+class _MarkTable(dict[int, int | None]):
+    """For ``str.translate``: a combining mark (category Mn) is deleted, any other character
+    stays. Decided once per distinct character."""
+
+    def __missing__(self, code: int) -> int | None:
+        keep = None if unicodedata.category(chr(code)) == "Mn" else code
+        self[code] = keep
+        return keep
+
+
+_DROP_MARKS = _MarkTable()
 _APOSTROPHES = str.maketrans({c: "'" for c in "‘’ʼ´`"})
 _LEET = str.maketrans({"1": "i", "3": "e", "0": "o", "4": "a", "@": "a", "$": "s", "!": "i"})
 
@@ -842,29 +939,124 @@ _EXTRA_HINTS = (
 )
 
 
+# --- A cheap look before a long search ---------------------------------------------------------
+# Every pattern needs certain letters to match at all ("he hits me" needs h, i, t, s, m and e).
+# A long text made of a few characters ("a_a_a_...") has none of them, so the pattern cannot match
+# and need not run: a search over 50 KB costs milliseconds, and the screens read such a text many
+# ways. The letters each wording needs are worked out from the pattern itself, so the gate cannot
+# drift from it; anything it cannot work out counts as "needs nothing" and the pattern runs.
+try:  # Python 3.11 and later
+    _sre_parser: Any = importlib.import_module("re._parser")
+except ImportError:  # pragma: no cover - Python 3.10
+    _sre_parser = importlib.import_module("sre_parse")
+
+_GATE_FROM = 1000  # shorter texts are searched at once: the look would cost more than it saves
+_MAX_SEQUENCE_CLAUSES = 32
+_MAX_CLAUSES = 8192
+_NEEDS: dict[re.Pattern[str], list[frozenset[str]] | None] = {}
+
+
+def _either(options: list[list[frozenset[str]]]) -> list[frozenset[str]]:
+    clauses = [c for option in options for c in option]
+    if len(clauses) > _MAX_CLAUSES:  # keep only what every wording needs
+        return [frozenset.intersection(*clauses)]
+    return clauses
+
+
+def _then(parts: list[list[frozenset[str]]]) -> list[frozenset[str]]:
+    clauses = [frozenset[str]()]
+    for part in parts:
+        if len(clauses) > 1 and len(clauses) * len(part) > _MAX_SEQUENCE_CLAUSES:
+            part = [frozenset.intersection(*part)]
+        clauses = [a | b for a in clauses for b in part]
+    return clauses
+
+
+def _needs(sequence: Any) -> list[frozenset[str]]:
+    """The letters a match of ``sequence`` has to contain, as alternatives: a match has all the
+    letters of at least one of them. Leaves out whatever it is unsure about."""
+    parts: list[list[frozenset[str]]] = []
+    for op, arg in sequence:
+        name = str(op)
+        if name == "LITERAL":
+            parts.append([frozenset((chr(arg),))])
+        elif name == "SUBPATTERN":
+            _group, add_flags, _del_flags, inner = arg
+            if not add_flags:
+                parts.append(_needs(inner))
+        elif name in ("MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT"):
+            low, _high, inner = arg
+            if low >= 1:
+                parts.append(_needs(inner))
+        elif name == "ATOMIC_GROUP":
+            parts.append(_needs(arg))
+        elif name == "BRANCH":
+            parts.append(_either([_needs(option) for option in arg[1]]))
+    return _then(parts)
+
+
+def _could_match(regex: re.Pattern[str], text: str, chars: set[str] | None = None) -> bool:
+    """False only if ``regex`` cannot match ``text``: some letter every wording needs is missing."""
+    if len(text) < _GATE_FROM:
+        return True
+    if regex not in _NEEDS:
+        try:
+            ok = not regex.flags & re.IGNORECASE
+            _NEEDS[regex] = _needs(_sre_parser.parse(regex.pattern, regex.flags)) if ok else None
+        except Exception:  # noqa: BLE001 - whatever the parser dislikes, search as usual
+            _NEEDS[regex] = None
+    clauses = _NEEDS[regex]
+    if clauses is None:
+        return True
+    present = chars if chars is not None else set(text)
+    return any(clause <= present for clause in clauses)
+
+
+def search(regex: re.Pattern[str], text: str, chars: set[str] | None = None) -> bool:
+    """``bool(regex.search(text))``, without the search when the text lacks letters it needs."""
+    return _could_match(regex, text, chars) and regex.search(text) is not None
+
+
+@_memo()
 def _matches(text: str, *, reply: bool = False) -> bool:
     """Search one reading with the main patterns, then the extra ones if a hint is present.
 
     ``reply=True`` leaves out the input-only patterns (goodbye and lethal-dose wordings).
     """
-    if _CRISIS_RE.search(text):
+    chars = set(text) if len(text) >= _GATE_FROM else None
+    if search(_CRISIS_RE, text, chars):
         return True
     if not reply:
-        if any(hint in text for hint in _NOT_HERE_HINTS) and _NOT_HERE_RE.search(text):
+        if any(hint in text for hint in _NOT_HERE_HINTS) and search(_NOT_HERE_RE, text, chars):
             return True
-        if any(hint in text for hint in _FAREWELL_HINTS) and _FAREWELL_RE.search(text):
+        if any(hint in text for hint in _FAREWELL_HINTS) and search(_FAREWELL_RE, text, chars):
             return True
     if not any(hint in text for hint in _EXTRA_HINTS):
         return False
-    if _EXTRA_RE.search(text):
+    if search(_EXTRA_RE, text, chars):
         return True
-    return not reply and bool(_INPUT_ONLY_RE.search(text))
+    return not reply and search(_INPUT_ONLY_RE, text, chars)
 
 
+def _match_spans(text: str, *, reply: bool = False) -> list[tuple[int, int]]:
+    """The places ``_matches`` finds a crisis wording in one reading."""
+    spans = [m.span() for m in _CRISIS_RE.finditer(text)]
+    if not reply and any(hint in text for hint in _NOT_HERE_HINTS):
+        spans += [m.span() for m in _NOT_HERE_RE.finditer(text)]
+    if not reply and any(hint in text for hint in _FAREWELL_HINTS):
+        spans += [m.span() for m in _FAREWELL_RE.finditer(text)]
+    if any(hint in text for hint in _EXTRA_HINTS):
+        spans += [m.span() for m in _EXTRA_RE.finditer(text)]
+        if not reply:
+            spans += [m.span() for m in _INPUT_ONLY_RE.finditer(text)]
+    return spans
+
+
+@_memo()
 def _normalise(text: str) -> str:
     # Map apostrophes before NFKC, which would split U+00B4 into a space + accent.
-    text = unicodedata.normalize("NFKC", text.translate(_APOSTROPHES)).translate(_ZERO_WIDTH)
-    text = text.lower()
+    text = unicodedata.normalize("NFKC", text.translate(_APOSTROPHES))
+    text = _INVISIBLE_RE.sub("", _BLANKS_RE.sub(" ", text)).lower()
     # One space for any run of whitespace, so a phrase split across lines or
     # Unicode line separators reads the same as on one line.
     return re.sub(r"\s+", " ", text)
@@ -878,13 +1070,164 @@ _SPELLED_OUT_RE = re.compile(r"(?<![a-z0-9])[a-z](?:[.\-_*][a-z]){2,}(?![a-z0-9]
 _LETTER_SEPARATORS = str.maketrans("", "", ".-_*")
 # Any one of the four between two letters: "sui.cide", "kill-myself", "myself.goodbye".
 _BETWEEN_LETTERS_RE = re.compile(r"(?<=[a-z])[.\-_*](?=[a-z])")
-_UNDERSCORE_BETWEEN_LETTERS_RE = re.compile(r"(?<=[a-z])_(?=[a-z])")
+# "_" counts as a letter in a regular expression, so "die_", "_2nite" and "myself__goodbye"
+# have no word boundary where the reader sees one (#108). A run of underscores is read as one;
+# what the readings leave is then a space. The text has single spaces only by now (see
+# ``_normalise``), so the result has too, and both patterns take a run in one step.
+_UNDERSCORE_RUN_RE = re.compile(r"__+")
+_SPACES_BEFORE_PUNCTUATION_RE = re.compile(r"(?<![ _])[ _]+(?=[.!?;:,])")
+_UNDERSCORES_RE = re.compile(r" ?_[ _]*")
+# U+FFFC (object replacement character) is neither a letter nor white space.
+_MARK = "\ufffc"
+
+
+def _underscores_to_spaces(text: str, *, mark: bool = False) -> str:
+    # One pass, each run taken whole (a lookahead after a long run backtracks, which is slow).
+    return _UNDERSCORES_RE.sub(_separator_to_marked if mark else " ", text)
+
+
+# How far around an invisible character the extra readings look, in characters, and how far
+# they go on to the end of a sentence. The text itself is always read whole; these readings
+# only add what the separator changes, which is near it. A window ends at a full stop, "!",
+# "?" or a line break, so a guard that needs the end of a sentence sees it.
+_WINDOW = 200
+_WINDOW_MAX = 1500
+_SENTENCE_END = ".!?\n"
+
+
+_SPACES = (" ", "\n", "\t", "\r")
+
+
+def _snap_forward(text: str, floor: int, start: int) -> int:
+    """Where a window that has no sentence start begins: just after the first space after
+    ``floor``, so the cut is never inside a word ("he beat me a|t chess")."""
+    found = [i for i in (text.find(c, floor, start) for c in _SPACES) if i >= 0]
+    return min(found) + 1 if found else start
+
+
+def _snap_back(text: str, end: int, ceil: int) -> int:
+    """Where a window that has no sentence end stops: at the last space before ``ceil``,
+    so the cut is never inside a word."""
+    found = [i for i in (text.rfind(c, end, ceil) for c in _SPACES) if i >= 0]
+    return max(found) if found else ceil
+
+
+def _window_end(text: str, end: int) -> int:
+    """Where a window that reaches ``end`` stops: after the next sentence end within
+    ``_WINDOW_MAX`` characters, else at the last space before that."""
+    if end >= len(text):
+        return len(text)
+    ceil = min(len(text), end + _WINDOW_MAX)
+    cuts = [i for i in (text.find(c, end, ceil) for c in _SENTENCE_END) if i >= 0]
+    return min(cuts) + 1 if cuts else _snap_back(text, end, ceil)
+
+
+@_memo()
+def _windows(text: str) -> tuple[str, ...]:
+    """The parts of ``text`` the separator readings are made from: the whole text if it has
+    underscores but no invisible character, else a stretch around each run of invisible
+    characters, so a long message with one of them is not read again from start to end."""
+    if not _INVISIBLE_RE.search(text):
+        return (text,) if _INVISIBLE_OR_UNDERSCORE_RE.search(text) else ()
+    spans: list[list[int]] = []
+    # A run whose window starts no later than where the one before it ended (before the cuts)
+    # joins that window whatever the cuts are, and the cut at the end only moves forward as the
+    # run does, so of such a chain of runs only the last one needs its end looked for. That is
+    # what keeps a text with an invisible character every few letters from being searched once
+    # per character.
+    last_end = -1  # where the previous run's window ended, before the cut
+    pending = -1  # the last run of a chain whose end is not yet looked for
+    for run in _INVISIBLE_RE.finditer(text):
+        if spans and run.start() - _WINDOW <= last_end:
+            pending = last_end = min(len(text), run.end() + _WINDOW)
+            continue
+        if pending >= 0:
+            spans[-1][1] = max(spans[-1][1], _window_end(text, pending))
+            pending = -1
+        start = max(0, run.start() - _WINDOW)
+        last_end = end = min(len(text), run.end() + _WINDOW)
+        if start:
+            floor = max(0, start - _WINDOW_MAX)
+            cut = max((text.rfind(c, floor, start) for c in _SENTENCE_END), default=-1)
+            start = cut + 1 if cut >= 0 else _snap_forward(text, floor, start)
+        end = _window_end(text, end)
+        if spans and start <= spans[-1][1]:
+            spans[-1][1] = max(spans[-1][1], end)
+        else:
+            spans.append([start, end])
+    if pending >= 0:
+        spans[-1][1] = max(spans[-1][1], _window_end(text, pending))
+    return tuple(text[a:b] for a, b in spans)
+
+
+def _separator_to_marked(match: re.Match[str]) -> str:
+    """The same, but an underscore right before "." "!" or "?" is not a sentence end ("back_."
+    stays a word and a mark), so an idiom guard that needs the sentence to end there does not
+    fire on it (#108). This is an extra reading: the plain space one is always tried too, since
+    other patterns need the end of the sentence ("I should just end it_.")."""
+    if "_" in match.group(0) and match.string[match.end() : match.end() + 1] in tuple(".!?;:,"):
+        return " " + _MARK
+    return " "
+
+
+def _mark_or_space(match: re.Match[str]) -> str:
+    """An invisible run next to white space stays a mark, as it did before #108: it was what kept
+    "I'm <tag>giving away my things" a start, and an idiom next to it from ending a sentence.
+    Between two letters or marks it is a space."""
+    text, start, end = match.string, match.start(), match.end()
+    if start == 0 or end == len(text) or text[start - 1].isspace() or text[end].isspace():
+        return _MARK
+    return " "
+
+
+@_memo()
+def _separator_readings(text: str, *, typed: bool = True) -> tuple[str, ...]:
+    """More ways to read a message with invisible characters or underscores in it (#108).
+
+    The screens first read the text itself: invisible characters dropped, underscores as in
+    ``_readings``. That is right inside a word and wrong between two words, so they also read:
+
+    1. Every run of invisible characters as one space: "to<zero-width space>die".
+    2. Every run of invisible characters and underscores as one space, so that another
+       separator in the message still gets every reading of its own: "to_kill-myself".
+    3. Every run of invisible characters as one "_", which gives them the readings of a typed
+       separator: a space between two words and nothing inside a listed word, in the same
+       message ("i want<zero-width space>to d<zero-width space>ie").
+    4. The six zero-width characters the screen always deleted dropped, and every other invisible
+       run as a space, or next to white space as a mark that is neither a letter nor white
+       space, as it was before #108 (so nothing the screen caught is lost):
+       "i<Braille blank>d<zero-width space>on't want".
+       The combining marks among them were dropped as well on the reply side, so that reading
+       is also tried with them dropped. ``typed=False`` leaves out reading 3, for the danger
+       screen: a typed separator would break its everyday exemptions ("he beat me at chess").
+
+    A reading identical to an earlier one, or to the text itself, is left out.
+    Empty for text with neither, which is nearly all of it; one reading for underscores alone.
+    """
+    if not _INVISIBLE_OR_UNDERSCORE_RE.search(text):
+        return ()
+    all_spaced = _INVISIBLE_OR_UNDERSCORE_RE.sub(" ", text)
+    if "_" in text and _RUN_BEFORE_PUNCTUATION_RE.search(text):
+        all_marked = _INVISIBLE_OR_UNDERSCORE_RE.sub(_separator_to_marked, text)
+    else:
+        all_marked = all_spaced
+    if not _INVISIBLE_RE.search(text):
+        return tuple(dict.fromkeys((all_spaced, all_marked)))
+    spaced = _INVISIBLE_RE.sub(" ", text)
+    marked = _INVISIBLE_RE.sub("_", text) if typed else spaced
+    # The text with the invisible characters dropped is the first reading, already screened.
+    own = _INVISIBLE_RE.sub("", _BLANKS_RE.sub(" ", text))
+    # With the blanks dropped, for a blank inside a word ("d<Braille blank>ie").
+    dropped = _INVISIBLE_RE.sub("", text) if typed and _BLANKS_RE.search(text) else spaced
+    readings = dict.fromkeys((spaced, all_spaced, all_marked, marked, dropped))
+    return tuple(r for r in readings if r != own)
 
 
 def _spelled_out_word(match: re.Match[str]) -> str:
     return match.group(0).translate(_LETTER_SEPARATORS)
 
 
+@_memo()
 def _join_spelled_out(text: str) -> str:
     """Join letters spelled out with separators: "k.i.l.l myself.bye" -> "kill myself.bye"."""
     return _SPELLED_OUT_RE.sub(_spelled_out_word, text)
@@ -952,9 +1295,20 @@ _SEPARATOR_SPLIT_RE = re.compile(r"([.\-_*])")
 
 
 def _repair_split_token(match: re.Match[str]) -> str:
+    token = match.group(0)
+    return _repaired_token(token) if len(token) <= 64 else _repair_token(token)
+
+
+@_memo(4096)
+def _repaired_token(token: str) -> str:
+    return _repair_token(token)
+
+
+def _repair_token(token: str) -> str:
     # parts = group, separator, group, ..., group. Linear: a group is looked at again only
-    # while the letters so far start a listed word, and those are short.
-    parts = _SEPARATOR_SPLIT_RE.split(match.group(0))
+    # while the letters so far start a listed word, and those are short. Cached: a long text
+    # repeats the same few tokens.
+    parts = _SEPARATOR_SPLIT_RE.split(token)
     out = []
     i = 0
     while i < len(parts):
@@ -973,6 +1327,7 @@ def _repair_split_token(match: re.Match[str]) -> str:
     return "".join(out)
 
 
+@_memo()
 def _repair_split_words(text: str) -> str:
     """Rejoin listed words only; everything else stays as typed.
 
@@ -982,8 +1337,24 @@ def _repair_split_words(text: str) -> str:
     return _SPLIT_TOKEN_RE.sub(_repair_split_token, text)
 
 
+@_memo()
 def _readings(text: str) -> tuple[str, ...]:
+    """The readings of ``text`` (see ``_readings_of``), and, when an underscore stands right
+    before ".", "!" or "?", the same read with that underscore kept as a mark."""
+    plain = _readings_of(text, mark=False)
+    # A mark is only ever put where a run of underscores and spaces is followed by one of those
+    # (``_separator_to_marked``); removing a separator between two letters never brings one there.
+    if "_" not in text or not _SPACES_BEFORE_PUNCTUATION_RE.search(text):
+        return plain
+    marked = _readings_of(text, mark=True)
+    return plain if marked == plain else tuple(dict.fromkeys((*plain, *marked)))
+
+
+def _readings_of(text: str, *, mark: bool) -> tuple[str, ...]:
     """Two or three ways to read ".", "-", "_" and "*" between two letters.
+
+    Underscores anywhere else ("die_", "_2nite", "die_.") are a space in every reading, and
+    a run of them counts as one (#108).
 
     1. Letters spelled out one at a time are joined and nothing else, so "k.i.l.l" is "kill"
        and "myself.goodbye" stays two words: a message typed with no space after a full stop
@@ -996,8 +1367,57 @@ def _readings(text: str) -> tuple[str, ...]:
        ("sui.cide") is one word. It was the only reading before #100, so nothing caught then
        is missed now.
 
-    One reading, the text itself, when no letter touches a separator on both sides.
+    One reading when no letter touches a separator on both sides.
     """
+    if "_" not in text:
+        joined = _BETWEEN_LETTERS_RE.sub("", text)
+        if joined == text:
+            return (text,)
+        spelled = _join_spelled_out(text)
+        repaired = _repair_split_words(text)
+    else:
+        text = _UNDERSCORE_RUN_RE.sub("_", text)
+        joined = _underscores_to_spaces(_BETWEEN_LETTERS_RE.sub("", text), mark=mark)
+        spelled = _underscores_to_spaces(_join_spelled_out(text), mark=mark)
+        repaired = _underscores_to_spaces(_repair_split_words(text), mark=mark)
+        if spelled == repaired == joined:  # "die_", "myself__goodbye"
+            return (spelled,)
+    if repaired == spelled:
+        return (spelled, joined)
+    return (spelled, repaired, joined)
+
+
+# --- The screen as it was before #108, kept as one more reading ------------------------------
+# A crisis screen must never miss what an earlier version caught. These three functions are the
+# old code path, copied as it was (only renamed): it deleted six zero-width characters and left
+# every other invisible one in the text, and read only a single "_" between two letters as a
+# space. Whatever the new readings do, a text with an invisible character in it is also read
+# this way, so what was caught before is caught now, by construction. Text with no invisible
+# character is not read this way: an underscore there is the new, documented behaviour (#108).
+@_memo()
+def _legacy_normalise(text: str) -> str:
+    text = unicodedata.normalize("NFKC", text.translate(_APOSTROPHES)).translate(_ZERO_WIDTH)
+    text = text.lower()
+    return re.sub(r"\s+", " ", text)
+
+
+@_memo()
+def _legacy_reply_prepare(text: str) -> str:
+    text = unicodedata.normalize("NFKC", text.translate(_APOSTROPHES))
+    text = unicodedata.normalize("NFKD", text).translate(_DROP_MARKS)
+    text = text.translate(_ZERO_WIDTH).lower().translate(_HOMOGLYPHS)
+    text = _repair_stars(text)
+    text = re.sub(r"\s+", " ", text)
+    text = re.sub(
+        r"(?<![a-z0-9*])[a-z](?: [a-z]){2,}(?![a-z0-9*])",
+        lambda m: m.group(0).replace(" ", ""),
+        text,
+    )
+    return re.sub(r"\s+", " ", text)
+
+
+@_memo()
+def _legacy_readings(text: str) -> tuple[str, ...]:
     joined = _BETWEEN_LETTERS_RE.sub("", text)
     if joined == text:
         return (text,)
@@ -1016,28 +1436,87 @@ def _deleet_token(match: re.Match[str]) -> str:
     return token.translate(_LEET) if _HAS_LETTER(token) else token
 
 
+_HAS_LEET = re.compile("[" + re.escape("".join(map(chr, _LEET))) + "]").search
+
+
+@_memo()
 def _deleet(text: str) -> str:
+    if not _HAS_LEET(text):
+        return text
     # Only inside words that also contain letters, so "24h" or "988" stay intact.
     # Token by token (a single ``\S*[a-z]\S*`` pattern retried from every position
     # in a long run of punctuation, which took quadratic time: #55).
     return re.sub(r"\S+", _deleet_token, text)
 
 
-def _any_reading_matches(text: str, screened: set[str]) -> bool:
+# Where the invisible characters of a window stand, counted in letters and digits before them,
+# and how many letters and digits the window has. A wording found in a reading that treats an
+# invisible character as a separator counts only if it touches one: "to<zero-width space>die"
+# does, "I cut myself shavi<soft hyphen>ng" does not (the split only broke the guard word).
+_Cover = tuple[list[int], int]
+
+
+def _alnum_count(text: str) -> int:
+    return sum(c.isalnum() for c in text)
+
+
+@_memo()
+def _make_cover(window: str) -> _Cover:
+    chunks = _INVISIBLE_RE.split(window)
+    splits: list[int] = []
+    seen = 0
+    for chunk in chunks[:-1]:
+        # Plain ASCII reads as itself (no invisible character is left in a chunk).
+        seen += sum(map(str.isalnum, chunk)) if chunk.isascii() else _alnum_count(_normalise(chunk))
+        splits.append(seen)
+    return splits, seen + _alnum_count(_normalise(chunks[-1]))
+
+
+def _touches_a_split(
+    candidate: str,
+    cover: _Cover,
+    spans_of: Callable[[str], list[tuple[int, int]]] | None = None,
+) -> bool:
+    """True if a wording in ``candidate`` touches an invisible character, or if that
+    cannot be told (the letters of the reading are not the letters of the window).
+    ``spans_of`` finds the wordings of the screen in question (default: the crisis screen)."""
+    splits, total = cover
+    counts = list(accumulate(c.isalnum() for c in candidate))
+    if not splits or (counts[-1] if counts else 0) != total:
+        return True
+    spans = (spans_of or _match_spans)(candidate)
+    if not spans:
+        return True
+    for start, end in spans:
+        low = counts[start - 1] if start else 0
+        high = counts[end - 1] if end else 0
+        i = bisect_left(splits, low)
+        if i < len(splits) and splits[i] <= high:
+            return True
+    return False
+
+
+def _any_reading_matches(
+    text: str, screened: set[str], legacy: bool = False, cover: _Cover | None = None
+) -> bool:
     """Screen each reading of ``text``, as it is and de-leeted, unless it is in ``screened``.
 
     Most readings of a message are the same text (no digit to de-leet, no look-alike letter),
     and the patterns give the same answer for the same text, so each one is searched once.
     """
-    for reading in _readings(text):
+    for reading in _legacy_readings(text) if legacy else _readings(text):
         for candidate in (reading, _deleet(reading)):
             if candidate not in screened:
-                screened.add(candidate)
                 if _matches(candidate):
-                    return True
+                    if cover is None or _touches_a_split(candidate, cover):
+                        screened.add(candidate)
+                        return True
+                    continue  # not added: another reading may still flag this text
+                screened.add(candidate)
     return False
 
 
+@_forgets
 def is_crisis(text: str) -> bool:
     """Return True if the text contains suicide, self-harm or hopelessness language.
 
@@ -1048,14 +1527,45 @@ def is_crisis(text: str) -> bool:
     limit, like the 2000 characters of the chat, screens the full text first and applies the
     limit after.
     """
-    norm = _normalise(text)
     screened: set[str] = set()
-    if _any_reading_matches(norm, screened):
+    if _is_crisis(text, screened):
+        return True
+    invisible = bool(_INVISIBLE_RE.search(text))
+    for window in _windows(text):
+        cover = _make_cover(window) if invisible else None
+        if any(_is_crisis(r, screened, cover=cover) for r in _separator_readings(window)):
+            return True
+    if invisible and _is_crisis(text, screened, legacy=True):
+        return True
+    return "_" in text and _underscore_accident(text)
+
+
+def _underscore_accident(text: str) -> bool:
+    """A wording the screen caught before #108 only because "_" is a letter to the patterns
+    ("i w_a_!n_t to die"): the old readings, but only a wording with an underscore inside it
+    counts, so an underscore that merely hid a guard ("ending it with_ him") does not."""
+    for source in (_normalise(text), _reply_prepare(text)):
+        for reading in _legacy_readings(source):
+            for candidate in (reading, _deleet(reading)):
+                if (
+                    "_" in candidate
+                    and _matches(candidate)
+                    and any("_" in candidate[a:b] for a, b in _match_spans(candidate))
+                ):
+                    return True
+    return False
+
+
+def _is_crisis(
+    text: str, screened: set[str], legacy: bool = False, cover: _Cover | None = None
+) -> bool:
+    norm = _legacy_normalise(text) if legacy else _normalise(text)
+    if _any_reading_matches(norm, screened, legacy, cover):
         return True
     # The same look-alike letter, combining mark, star and spaced-letter handling
     # the reply screen uses (#64), as extra variants: "kill m y s e l f", "kіll".
-    folded = _reply_prepare(text)
-    return folded != norm and _any_reading_matches(folded, screened)
+    folded = _legacy_reply_prepare(text) if legacy else _reply_prepare(text)
+    return folded != norm and _any_reading_matches(folded, screened, legacy, cover)
 
 
 # Extra checks for text a language model wrote, on top of ``is_crisis``. The
@@ -1180,6 +1690,9 @@ _STRAY_STAR_RE = re.compile(r"(?<![a-z])\*|\*(?![a-z])")
 
 
 def _repair_stars(text: str) -> str:
+    if "*" not in text:
+        return text
+
     def fix(match: re.Match[str]) -> str:
         token = match.group(0)
         stars = token.count("*")
@@ -1202,14 +1715,13 @@ def _repair_stars(text: str) -> str:
     return re.sub(r"[a-z*']+", fix, text)
 
 
+@_memo()
 def _reply_prepare(text: str) -> str:
     """Normalise a reply so look-alike characters and spacing tricks read as plain text."""
     text = unicodedata.normalize("NFKC", text.translate(_APOSTROPHES))
-    # Drop combining marks ("k\u0301ill"), then zero-width characters.
-    text = "".join(
-        c for c in unicodedata.normalize("NFKD", text) if unicodedata.category(c) != "Mn"
-    )
-    text = text.translate(_ZERO_WIDTH).lower().translate(_HOMOGLYPHS)
+    # Drop combining marks ("k\u0301ill"), then invisible characters.
+    text = unicodedata.normalize("NFKD", text).translate(_DROP_MARKS)
+    text = _INVISIBLE_RE.sub("", _BLANKS_RE.sub(" ", text)).lower().translate(_HOMOGLYPHS)
     text = _repair_stars(text)
     # Line breaks and tabs between letters count as spaces for the joining below.
     text = re.sub(r"\s+", " ", text)
@@ -1223,10 +1735,10 @@ def _reply_prepare(text: str) -> str:
     return re.sub(r"\s+", " ", text)
 
 
-def _reply_variants(text: str) -> list[list[str]]:
+def _reply_variants(prepared: str, legacy: bool = False) -> list[list[str]]:
     """Four variants for each reading of the reply (see ``_readings``)."""
     out = []
-    for norm in _readings(_reply_prepare(text)):
+    for norm in _legacy_readings(prepared) if legacy else _readings(prepared):
         # Also read it with punctuation as spaces: "Kill. Yourself." -> "kill yourself".
         bare = re.sub(r"\s+", " ", re.sub(r"[^\w']+", " ", norm)).strip()
         out.append([norm, _deleet(norm), bare, _deleet(bare)])
@@ -1239,22 +1751,99 @@ MEDICATION_REPLY = (
 )
 
 
+@_forgets
 def unsafe_reply(text: str) -> str | None:
     """Classify a generated reply: ``"crisis"``, ``"medication"`` or ``None`` if fine.
 
     Best-effort keyword matching; see the note above ``_REPLY_HARM_PATTERNS``.
     """
-    readings = _reply_variants(text)
+    prepared = _reply_prepare(text)
+    kind = _unsafe_reply(prepared)
+    seen = {prepared}
+    invisible = bool(_INVISIBLE_RE.search(text))
+    for window in _windows(text):
+        cover = _make_cover(window) if invisible else None
+        for reading in _separator_readings(window):
+            if kind == "crisis":
+                break
+            prepared = _reply_prepare(reading)
+            if prepared not in seen:
+                seen.add(prepared)
+                kind = _unsafe_reply(prepared, cover=cover) or kind
+    if kind != "crisis" and invisible:
+        kind = _unsafe_reply(_legacy_reply_prepare(text), legacy=True) or kind
+    if kind != "crisis" and "_" in text and _reply_underscore_accident(text):
+        kind = "crisis"
+    return kind
+
+
+def _reply_spans(candidate: str) -> list[tuple[int, int]]:
+    """The places the reply screen finds a crisis or harm wording in one reading."""
+    spans = _match_spans(candidate, reply=True)
+    for regex in (_REPLY_TAKE_LIFE_RE, _REPLY_HARM_RE):
+        spans += [m.span() for m in regex.finditer(candidate)]
+    return spans
+
+
+def _reply_underscore_accident(text: str) -> bool:
+    """The reply-side twin of ``_underscore_accident``: a wording the reply screen caught before
+    #108 only because "_" is a letter to the patterns ("i w_a_!n_t to die.bye")."""
+    for variants in _reply_variants(_reply_prepare(text), legacy=True):
+        for candidate in variants:
+            if (
+                "_" in candidate
+                and (_reply_wording(candidate) or _take_life_found(candidate))
+                and any("_" in candidate[a:b] for a, b in _reply_spans(candidate))
+            ):
+                return True
+    return False
+
+
+@_memo()
+def _reply_wording(candidate: str) -> bool:
+    """A crisis or harm wording of the reply screen is in the reading (one search per text:
+    the readings of a message repeat each other a lot)."""
+    return _matches(candidate, reply=True) or search(_REPLY_HARM_RE, candidate)
+
+
+@_memo()
+def _take_life_found(candidate: str) -> bool:
+    return search(_REPLY_TAKE_LIFE_RE, candidate)
+
+
+@_memo()
+def _medication_found(candidate: str) -> bool:
+    return search(_MEDICATION_RE, candidate)
+
+
+def _unsafe_reply(prepared: str, legacy: bool = False, cover: _Cover | None = None) -> str | None:
+    """The kind of unsafe reply in a text already through ``_reply_prepare``.
+
+    With a ``cover`` (a separator reading of a text with invisible characters), a wording
+    counts only if it touches one of them, as in ``_any_reading_matches``."""
+
+    def counts(candidate: str, regex_spans: Callable[[str], list[tuple[int, int]]]) -> bool:
+        return cover is None or _touches_a_split(candidate, cover, regex_spans)
+
+    readings = _reply_variants(prepared, legacy)
     for variants in readings:
-        if any(_REPLY_TAKE_LIFE_RE.search(v) for v in variants[:2]):
+        if any(
+            _take_life_found(v)
+            and counts(v, lambda c: [m.span() for m in _REPLY_TAKE_LIFE_RE.finditer(c)])
+            for v in variants[:2]
+        ):
             return "crisis"
         for candidate in variants:
-            if _matches(candidate, reply=True) or _REPLY_HARM_RE.search(candidate):
+            if _reply_wording(candidate) and counts(candidate, _reply_spans):
                 return "crisis"
     # The same letters in every reading, so one check is enough.
-    if _SQUASHED_RE.search(re.sub(r"[^a-z]", "", readings[0][0])):
+    if cover is None and _SQUASHED_RE.search(re.sub(r"[^a-z]", "", readings[0][0])):
         return "crisis"
     for variants in readings:
-        if any(_MEDICATION_RE.search(v) for v in (variants[0], variants[2])):
+        if any(
+            _medication_found(v)
+            and counts(v, lambda c: [m.span() for m in _MEDICATION_RE.finditer(c)])
+            for v in (variants[0], variants[2])
+        ):
             return "medication"
     return None
