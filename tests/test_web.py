@@ -1794,3 +1794,13 @@ def test_question_page_shows_the_credit_before_the_first_item():
     at.radio(key="measure").set_value("phq9").run()
     credit, first = _position_of_credit_and_first_item(at, "Pfizer", "item-phq9-1")
     assert credit < first
+
+
+def test_who5_answer_labels_show_their_scores_and_others_do_not():
+    at = start("Check-in")
+    at.radio(key="measure").set_value("who5").run()
+    labels = at.radio(key="item-who5-1").options
+    assert labels[0] == "0 · At no time" and labels[-1] == "5 · All of the time"
+    assert len(labels) == 6
+    at.radio(key="measure").set_value("phq9").run()
+    assert not any(o[0].isdigit() for o in at.radio(key="item-phq9-1").options)

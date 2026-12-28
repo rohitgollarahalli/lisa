@@ -444,9 +444,19 @@ def test_who5_table_has_no_difficulty_column_but_phq9_does(seeded, monkeypatch, 
     assert "Difficulty these problems cause" in out.split("## PHQ-9 results")[1].split("## ")[0]
 
 
-def test_report_carries_the_who5_citation(seeded, monkeypatch, capsys):
+def test_report_carries_the_who5_citation_when_it_has_who5_data(seeded, monkeypatch, capsys):
+    _seed(WHO5, [3] * 5, _at(2))
     _pass(monkeypatch, PASS)
     assert cli.main(["report"]) == 0
     assert "Geneva: World Health Organization; 2024" in capsys.readouterr().out
-    page = report.render_html(report.build([_rec()]))
+    rec = _rec(measure="who5", answers=[3] * 5, total=15, band="Above the low-wellbeing cut-off")
+    page = report.render_html(report.build([rec]))
     assert "Geneva: World Health Organization; 2024" in page
+
+
+def test_report_without_who5_data_has_no_who5_citation(seeded, monkeypatch, capsys):
+    _pass(monkeypatch, PASS)
+    assert cli.main(["report"]) == 0
+    assert "Geneva: World Health Organization" not in capsys.readouterr().out
+    page = report.render_html(report.build([_rec()]))
+    assert "Geneva: World Health Organization" not in page

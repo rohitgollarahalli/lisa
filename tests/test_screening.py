@@ -280,7 +280,8 @@ def test_who5_wording_is_pinned():
         "My daily life has been filled with things that interest me",
     )
     assert WHO5.percent_multiplier == 4
-    assert "Topp" in WHO5.citation and "WHO" in WHO5.citation
+    assert "Topp" in WHO5.citation and "WHO/UCN/MSD/MHE/2024.1" in WHO5.citation
+    assert "CC BY-NC-SA 3.0 IGO" in WHO5.citation
     assert "Pfizer" not in WHO5.credit and "Spitzer" not in WHO5.credit
     assert MEASURES["who5"] is WHO5
     assert "CC BY-NC-SA 3.0 IGO" in WHO5.notice and "2024" in WHO5.credit

@@ -77,6 +77,10 @@ class Section:
         return " → ".join(_score_short(r) for r in self.rows)
 
 
+def _has_who5(report: Report) -> bool:
+    return any(s.measure_id == "who5" for s in report.sections)
+
+
 def _score_short(row: Row) -> str:
     return f"{row.total} ({row.percent}%)" if row.percent is not None else str(row.total)
 
@@ -302,8 +306,7 @@ def render_markdown(report: Report) -> str:
         "shows how good wellbeing felt. A score cannot say why, or what to do. "
         "Lisa is a program, not a clinician.",
         "",
-        WHO5_CITATION,
-        "",
+        *([WHO5_CITATION, ""] if _has_who5(report) else []),
     ]
     return "\n".join(out)
 
@@ -373,8 +376,10 @@ def render_html(report: Report) -> str:
         "A PHQ-9, GAD-7 or PHQ-2 score shows how many symptoms were reported; a WHO-5 score "
         "shows how good wellbeing felt. A score cannot say why, or what to do. "
         "Lisa is a program, not a clinician.</p>"
-        f"<p>{_h(WHO5_CITATION)}</p></body></html>"
     )
+    if _has_who5(report):
+        out.append(f"<p>{_h(WHO5_CITATION)}</p>")
+    out.append("</body></html>")
     return "\n".join(out) + "\n"
 
 

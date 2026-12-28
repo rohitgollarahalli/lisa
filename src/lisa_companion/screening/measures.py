@@ -175,9 +175,10 @@ WHO5 = Questionnaire(
         Band(WHO5_DEPRESSION_RANGE_RAW + 1, WHO5_CUTOFF_RAW, "Low wellbeing"),
         Band(WHO5_CUTOFF_RAW + 1, 25, "Above the low-wellbeing cut-off"),
     ),
-    citation="WHO-5 Well-Being Index, WHO Regional Office for Europe 1998 (Bech P, QoL "
-    "Newsletter 2004;32:15-16); cut-offs from Topp CW et al. Psychother Psychosom "
-    "2015;84:167-176. https://karger.com/pps/article/84/3/167/282903/",
+    citation="World Health Organization. The World Health Organization-Five Well-Being Index "
+    "(WHO-5). Geneva: WHO; 2024 (WHO/UCN/MSD/MHE/2024.1), CC BY-NC-SA 3.0 IGO; cut-offs from "
+    "Topp CW et al. Psychother Psychosom 2015;84:167-176. "
+    "https://karger.com/pps/article/84/3/167/282903/",
     notice=WHO5_NOTICE,
     credit=WHO5_CREDIT,
     follow_up=("phq9", WHO5_CUTOFF_RAW),

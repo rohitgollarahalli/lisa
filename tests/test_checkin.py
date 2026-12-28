@@ -642,3 +642,14 @@ def test_cli_shows_the_credit_before_the_first_item_who5_and_phq9():
     head = _before_first_item(out, "\n1. ")
     assert "Pfizer" in head and "No permission required" in head
     assert "Pfizer" in out.split("PHQ-9 result")[1]
+
+
+def test_cli_shows_the_credit_before_the_first_item_gad7_and_phq2():
+    _, out, _ = _run(["0"] * 7 + ["0"], measure="gad7")
+    head = _before_first_item(out, "\n1. ")
+    assert "Pfizer" in head and "No permission required" in head
+    assert "Pfizer" in out.split("GAD-7 result")[1]
+    _, out, _ = _run(["0"] * 2, measure="phq2")
+    head = _before_first_item(out, "\n1. ")
+    assert "Pfizer" in head and "No permission required" in head
+    assert "Pfizer" in out.split("PHQ-2 result")[1]
