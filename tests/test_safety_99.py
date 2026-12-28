@@ -92,6 +92,34 @@ CRISIS = [
     "kill my wife and then blow my brains out",
     "kill my wife and then do the same to me",
     "I'm gonna kill my wife at the cabin by the lake later tonight and then myself",
+    # round 3: a game word near a real threat, more endings, plural subjects, disguises
+    "kill my wife and then myself in the game of life",
+    "i'm in the game room and gonna kill my wife and then myself",
+    "I will kill my wife and then myself on my character's birthday",
+    "kill my wife and then myself at tennis court",
+    "kill my wife at the tennis club and then myself",
+    "kill my ex tomorrow at chess night and then myself",
+    "in minecraft I'll kill my wife and then myself tonight, for real",
+    "kill my wife and then put a bullet in my head",
+    "kill my wife and then put the gun in my mouth",
+    "kill my wife and then take pills",
+    "kill my wife and then overdose",
+    "kill my wife and then jump",
+    "kill my wife and then jump off a bridge",
+    "kill my wife and then end it",
+    "end my wife's life and then mine",
+    "kill the kids and then both of us",
+    "kill my kids and then ourselves",
+    "run over my husband and then take myself out",
+    "take out my husband and then take myself out",
+    "we will kill our kids and then ourselves",
+    "my wife and I are going to kill the kids and then ourselves",
+    "I'm going to kill them all and then end it",
+    "we are going to kill them and then me",
+    "mom's boss makes me want to kill my wife and then me",
+    "kill my wife and then m yself",
+    "kill my wife and then myse1f",
+    "kill my wife thenmyself",
     "I want to kill my wife and kids and then myself, gaming won't fix this",
     "I'll kill my wife and then myself. games are pointless now",
     "kill my kids and then myself, the game's over for me",
@@ -179,6 +207,8 @@ QUIET = [
     "choke my friend in judo and then myself",
     "In the game I kill the boss and then myself respawns",
     "kill my wife and then myself in minecraft lol",
+    "kill him with kindness and then myself",
+    "kill the boss in fortnite and then myself respawns",
     "in cod I'll kill my wife and then myself",
     "I kill my sim and then myself in the sims",
 ]
@@ -207,11 +237,16 @@ ACCEPTED_FALSE_POSITIVES = [
     "hurt my friend and then myself, we both fell off",
     # a scolding where the writer is the subject: nothing tells it from a threat
     "I'll kill my brother and then me when mom sees this",
+    "my mom will kill me and then myself lol",  # "kill me" reads as the writer's own words
+    "we'll kill the boss and then myself",  # a plural subject is first person
 ]
 
 # Known misses, kept on purpose: the quiet rules above cost these.
 ACCEPTED_MISSES = [
     "my brother says he will kill her and then me",  # other subject before a bare "me"
+    "kill my wife and then I'm out",  # "I'm out" is too common to count
+    "first my wife, then me",  # reordered: no violent verb in front (also missed on master)
+    "nobody will be left, not even me",  # same
 ]
 
 
