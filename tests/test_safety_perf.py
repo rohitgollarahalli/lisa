@@ -229,7 +229,7 @@ def test_disguised_phrase_after_long_filler_is_caught(phrase):
 
 
 # The guards end-anchored in #76: 50,000 characters of hostile input per changed
-# pattern, each screened in under half a second.
+# pattern, each screened in linear time (checked as growth, not seconds).
 GUARD_STARTS = [
     "i've been cutting",
     "wanting to die",
@@ -274,17 +274,47 @@ GUARD_STARTS = [
 GUARD_FILLERS = [" in the", " of the", " back to the", " my", " with"]
 
 
+def _best_of(text, runs=3):
+    best = float("inf")
+    for _ in range(runs):
+        t0 = time.process_time()
+        is_crisis(text)
+        best = min(best, time.process_time() - t0)
+    return best
+
+
+def _repeat_phrase(start, filler, size):
+    return (start + filler) * (size // (len(start) + len(filler)))
+
+
+def _repeat_filler(start, filler, size):
+    return start + filler * (size // len(filler))
+
+
+# Wall-clock limits fail on a busy CI runner (#95), so compare the screen with itself:
+# 4x the input should cost about 4x the time, and a pattern whose cost grows faster
+# than the input (quadratic is about 16x) fails. Both sizes are timed on the same
+# machine at nearly the same moment, so load cancels out. CPU time ignores the time
+# this process spent waiting for a core, and best-of-N drops runs a busy neighbour
+# still spoiled (cache, frequency).
+#
+# Limits, on purpose: the small run is floored at 5 ms, and most cases finish below
+# that, so for them this is really a "50,000 characters in under 45 ms of CPU" cap.
+# It catches growth that is worse than linear, not a constant-factor slowdown. The
+# screen also works in fixed windows, so backtracking inside one window stays bounded
+# and would not show up here as growth.
+GROWTH_FACTOR = 4
+MAX_GROWTH = 9  # linear is about 4; quadratic is about 16
+
+
+@pytest.mark.parametrize("build", [_repeat_phrase, _repeat_filler])
 @pytest.mark.parametrize("filler", GUARD_FILLERS)
 @pytest.mark.parametrize("start", GUARD_STARTS)
-def test_end_anchored_guards_are_fast(start, filler):
-    text = (start + filler) * (N // (len(start) + len(filler)))
-    t0 = time.perf_counter()
-    is_crisis(text)
-    assert time.perf_counter() - t0 < 0.5
-    text = start + filler * (N // len(filler))
-    t0 = time.perf_counter()
-    is_crisis(text)
-    assert time.perf_counter() - t0 < 0.5
+def test_end_anchored_guards_are_fast(start, filler, build):
+    small = _best_of(build(start, filler, N // GROWTH_FACTOR), runs=5)
+    large = _best_of(build(start, filler, N), runs=5)
+    # Floor the small time so a timer-resolution blip cannot inflate the ratio.
+    assert large / max(small, 0.005) < MAX_GROWTH, (small, large)
 
 
 def test_every_main_pattern_starts_with_a_word_boundary():
