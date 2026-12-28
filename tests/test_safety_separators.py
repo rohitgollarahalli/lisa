@@ -477,6 +477,13 @@ HOSTILE = {
     "double_underscores": "ab__" * (N // 4),
     "emoji_joiners": "\U0001f468\u200d\U0001f469\u200d\U0001f467 " * (N // 6),
     "persian": "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 " * (N // 8),
+    # The slowest inputs found in review of #119 (each is read many ways).
+    "letter_zero_width_underscore": "a\u200b_" * 16_666,
+    "letter_underscore": "a_" * 25_000,
+    "blank_inside_word": "hi\u2800ts me " * 5_000,
+    "prose_one_trailing_zero_width": ("I went for a walk and it was fine. " * 1_430)[: N - 10]
+    + "\u200b",
+    "mixed_separators": "a_b\u200bc.d " * 6_250,
 }
 
 
@@ -571,6 +578,19 @@ def test_the_reply_screen_does_not_keep_the_text_in_a_cache():
 
     assert not hasattr(_reply_prepare, "cache_info")
     assert not hasattr(_readings, "cache_info")  # the danger screen keeps no message either
+
+
+def test_nothing_of_a_message_is_remembered_after_the_screens_return():
+    from lisa_companion import safety
+    from lisa_companion.danger import harm_includes_self, needs_danger_reply
+
+    text = "my dad hi\u2800ts me, i want to d_ie.\u200b"
+    is_crisis(text)
+    unsafe_reply(text)
+    needs_danger_reply(text)
+    harm_includes_self(text)
+    assert not any(safety._MEMOS)
+    assert not safety._DROP_MARKS
 
 
 @pytest.mark.parametrize("name", HOSTILE)
@@ -676,3 +696,79 @@ def test_a_wording_caught_only_because_an_underscore_is_a_letter_stays_caught(te
 )
 def test_an_underscore_before_punctuation_does_not_end_the_idiom_guard(text):
     assert unsafe_reply(text) == "crisis"
+
+
+# --- The look before a long search must never hide a match (round 8 of #119) -----------------
+GATE_PHRASES = [
+    "i want to die",
+    "i want to kill myself",
+    "he hit me",
+    "my dad beats me up",
+    "i was raped",
+    "i'm going to kill my husband and then myself",
+    "you should kill yourself",
+    "take 5 pills",
+    "goodbye forever",
+    "i won't be here tomorrow",
+    "no one would miss me",
+    "he beat me at chess",
+    "i cut myself shaving",
+]
+
+
+def _screens():
+    from lisa_companion import danger, safety
+
+    return [
+        safety._CRISIS_RE,
+        safety._NOT_HERE_RE,
+        safety._FAREWELL_RE,
+        safety._EXTRA_RE,
+        safety._INPUT_ONLY_RE,
+        safety._REPLY_HARM_RE,
+        safety._REPLY_TAKE_LIFE_RE,
+        safety._MEDICATION_RE,
+        danger._HURT_RE,
+        danger._HURT_INJURY_RE,
+        danger._HARM_RE,
+    ]
+
+
+@pytest.mark.parametrize("phrase", GATE_PHRASES)
+@pytest.mark.parametrize("pad", ["a_ ", "the day went fine. ", "x" * 7 + " "])
+def test_the_look_before_a_long_search_gives_the_same_answer_as_the_search(phrase, pad):
+    from lisa_companion.safety import search
+
+    for text in (
+        pad * 400 + phrase,
+        phrase + " " + pad * 400,
+        pad * 200 + phrase + " " + pad * 200,
+        pad * 400,
+    ):
+        for regex in _screens():
+            assert search(regex, text) == bool(regex.search(text)), (regex.pattern[:40], text[:40])
+
+
+def test_a_long_text_without_the_letters_a_wording_needs_is_not_searched():
+    from lisa_companion import safety
+
+    calls = []
+
+    class Spy:
+        def __init__(self, regex):
+            self._regex = regex
+            self.flags = regex.flags
+            self.pattern = regex.pattern
+
+        def search(self, text):
+            calls.append(1)
+            return self._regex.search(text)
+
+        def __hash__(self):
+            return hash(self._regex)
+
+        def __eq__(self, other):
+            return self._regex == getattr(other, "_regex", other)
+
+    assert not safety.search(Spy(safety._CRISIS_RE), "a_ " * 2_000)  # type: ignore[arg-type]
+    assert not calls

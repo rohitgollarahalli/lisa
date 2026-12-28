@@ -27,6 +27,8 @@ from lisa_companion.safety import (
     _separator_readings,
     _touches_a_split,
     _windows,
+    forget_text,
+    search,
 )
 
 DangerKind = Literal["hurt", "harm"]
@@ -617,7 +619,7 @@ def _harm_spans(candidate: str) -> list[tuple[int, int]]:
 def _found(readings: tuple[tuple[str, _Cover | None], ...], regex_for, spans_of) -> bool:
     """True if some reading has a wording of the screen that counts (see ``_readings``)."""
     for reading, cover in readings:
-        if regex_for(reading).search(reading) and (
+        if search(regex_for(reading), reading) and (
             cover is None or _touches_a_split(reading, cover, spans_of)
         ):
             return True
@@ -627,14 +629,17 @@ def _found(readings: tuple[tuple[str, _Cover | None], ...], regex_for, spans_of)
 def needs_danger_reply(text: str) -> DangerKind | None:
     """``"hurt"`` if the text says someone is hurting the writer, ``"harm"`` if the writer says
     they are about to hurt someone, otherwise ``None``. Self-harm is ``safety.is_crisis``."""
-    readings = _readings(text)
-    if _found(
-        readings, lambda r: _HURT_INJURY_RE if _INJURY_RE.search(r) else _HURT_RE, _hurt_spans
-    ):
-        return "hurt"
-    if _found(readings, lambda _r: _HARM_RE, _harm_spans):
-        return "harm"
-    return None
+    try:
+        readings = _readings(text)
+        if _found(
+            readings, lambda r: _HURT_INJURY_RE if _INJURY_RE.search(r) else _HURT_RE, _hurt_spans
+        ):
+            return "hurt"
+        if _found(readings, lambda _r: _HARM_RE, _harm_spans):
+            return "harm"
+        return None
+    finally:
+        forget_text()
 
 
 def harm_includes_self(text: str) -> bool:
@@ -643,7 +648,10 @@ def harm_includes_self(text: str) -> bool:
     anywhere). The self-harm screen in ``safety`` does not catch all of these, so the chat, the
     web chat and the check-in treat this as a crisis and show the crisis lines, not the harm
     message."""
-    readings = _readings(text)
-    return _found(readings, lambda _r: _HARM_RE, _harm_spans) and any(
-        _SELF_RE.search(r) for r, _c in readings
-    )
+    try:
+        readings = _readings(text)
+        return _found(readings, lambda _r: _HARM_RE, _harm_spans) and any(
+            _SELF_RE.search(r) for r, _c in readings
+        )
+    finally:
+        forget_text()
