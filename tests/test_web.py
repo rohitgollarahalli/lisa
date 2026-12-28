@@ -903,7 +903,7 @@ def test_with_both_old_files_proven_only_the_unchanged_one_goes(
     swapped, fast_kdf, tmp_path, monkeypatch
 ):
     """Proofs are kept per file: swapping one of two proven files must not spare or doom
-    the other."""
+    the other. A guard: the pre-lock check alone would also pass it."""
     _default_location(tmp_path, monkeypatch)
     make_history(fast_kdf, tmp_path / "lisa")
     old = tmp_path / "moodcheck"
@@ -930,6 +930,8 @@ def test_with_both_old_files_proven_only_the_unchanged_one_goes(
 def test_an_old_history_file_that_appears_after_unlock_is_not_deleted(
     fast_kdf, tmp_path, monkeypatch
 ):
+    """A guard: the old keep-list code also spared a file that appeared after unlock only by
+    luck of the names; here it is the proven list that decides."""
     _default_location(tmp_path, monkeypatch)
     make_history(fast_kdf, tmp_path / "lisa")
     old = tmp_path / "moodcheck"
@@ -943,6 +945,33 @@ def test_an_old_history_file_that_appears_after_unlock_is_not_deleted(
     assert not at.exception
     assert not (old / "history.mcv").exists()
     assert (old / "history.lisa").read_bytes() == b"appeared after the unlock-time proof"
+
+
+def test_a_file_the_locked_recheck_keeps_is_not_reported_as_deleted(
+    fast_kdf, tmp_path, monkeypatch
+):
+    _default_location(tmp_path, monkeypatch)
+    make_history(fast_kdf, tmp_path / "lisa")
+    old = tmp_path / "moodcheck"
+    vault.Vault.create(PASSPHRASE, old, fast_kdf).add(MEASURES["phq9"].score([1] * 9, 0))
+    (old / "history.lisa").rename(old / "history.mcv")
+    at = start("History")
+    unlock(at)
+    real = vault._locked
+
+    def swap_inside(directory):
+        if directory == old:
+            (old / "history.mcv").write_bytes(b"swapped in after the proof")
+        return real(directory)
+
+    monkeypatch.setattr(vault, "_locked", swap_inside)
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    assert not at.exception
+    assert (old / "history.mcv").read_bytes() == b"swapped in after the proof"
+    assert not at.success
+    texts = [unescape(w.value) for w in at.warning]
+    assert any(str(old / "history.mcv") in t and "left alone" in t for t in texts)
 
 
 def test_both_old_history_files_go_when_each_passphrase_is_given(fast_kdf, tmp_path, monkeypatch):

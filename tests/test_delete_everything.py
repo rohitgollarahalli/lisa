@@ -1,5 +1,6 @@
 """Issue #81: every file Lisa writes is listed on the privacy page and removed by delete."""
 
+import contextlib
 import os
 from pathlib import Path
 
@@ -660,6 +661,120 @@ def test_a_file_swapped_for_a_link_after_the_proof_is_not_deleted(both_folders):
     vault.delete_vault(old_history=proof)
     assert target.read_bytes() == b"not lisa's"
     assert (old / "history.mcv").is_symlink()
+
+
+def test_a_file_swapped_after_the_proof_check_but_before_the_wipe_is_kept(
+    both_folders, monkeypatch
+):
+    """The swap happens after the hash was taken from the open file, right before the unlink."""
+    old = both_folders / "moodcheck"
+    proof = _proven("history.mcv")
+    real = vault._still_the_file
+
+    def swap_then_compare(path, info):
+        if path.parent == old:
+            path.unlink()
+            path.write_bytes(b"swapped in after the proof")
+        return real(path, info)
+
+    monkeypatch.setattr(vault, "_still_the_file", swap_then_compare)
+    report = vault.DeleteReport()
+    vault.delete_vault(old_history=proof, report=report)
+    assert (old / "history.mcv").read_bytes() == b"swapped in after the proof"
+    assert old / "history.mcv" in report.kept and old / "history.mcv" not in report.removed
+
+
+def test_the_report_names_what_was_deleted_and_what_the_recheck_kept(both_folders, monkeypatch):
+    old = both_folders / "moodcheck"
+    (old / "history.lisa").write_bytes(b"second")
+    proof = _proven("history.lisa", "history.mcv")
+    real = vault._locked
+
+    def swap_inside_the_lock(directory):
+        if directory == old:
+            (old / "history.mcv").write_bytes(b"changed after the proof")
+        return real(directory)
+
+    monkeypatch.setattr(vault, "_locked", swap_inside_the_lock)
+    report = vault.DeleteReport()
+    assert vault.delete_vault(old_history=proof, report=report) is True
+    assert old / "history.lisa" in report.removed
+    assert report.kept == [old / "history.mcv"]
+    assert (old / "history.mcv").exists() and not (old / "history.lisa").exists()
+
+
+def test_an_old_file_the_proof_does_not_match_is_reported_kept_not_deleted(both_folders):
+    old = both_folders / "moodcheck"
+    report = vault.DeleteReport()
+    assert vault.delete_vault(old_history={"history.mcv": "0" * 64}, report=report) is True
+    assert report.removed == [both_folders / "lisa" / "history.lisa"]
+    assert report.kept == [old / "history.mcv"]
+    assert (old / "history.mcv").exists()
+
+
+@symlinks
+def test_an_odd_lock_entry_recheck_catches_a_swap_after_the_first_check(
+    both_folders, monkeypatch
+):
+    old = both_folders / "moodcheck"
+    proof = _proven("history.mcv")
+    target = both_folders / "lock-target"
+    target.write_bytes(b"")
+    (old / vault.LOCK_NAME).symlink_to(target)
+    real = vault._delete_owned
+
+    def swap_first(present, stale, problems, **kw):
+        if present and present[0].parent == old:
+            (old / "history.mcv").write_bytes(b"swapped in")
+        return real(present, stale, problems, **kw)
+
+    monkeypatch.setattr(vault, "_delete_owned", swap_first)
+    with contextlib.suppress(vault.VaultError):
+        vault.delete_vault(old_history=proof)
+    assert (old / "history.mcv").read_bytes() == b"swapped in"
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs fifos")
+@pytest.mark.parametrize("proven", [True, False])
+def test_a_fifo_in_place_of_the_history_does_not_hang_and_is_kept(both_folders, proven):
+    import subprocess
+    import sys
+    import textwrap
+
+    old = both_folders / "moodcheck"
+    (old / "history.mcv").unlink()
+    os.mkfifo(old / "history.mcv")
+    code = textwrap.dedent(
+        f"""
+        from lisa_companion import vault
+        try:
+            vault.delete_vault(old_history={{"history.mcv": "0" * 64}} if {proven} else None)
+        except vault.VaultError:
+            pass
+        """
+    )
+    env = {**os.environ, "XDG_DATA_HOME": str(both_folders)}
+    run = subprocess.run([sys.executable, "-c", code], env=env, timeout=2, check=False)
+    assert run.returncode == 0
+    import stat
+
+    assert stat.S_ISFIFO((old / "history.mcv").lstat().st_mode)
+
+
+@pytest.mark.skipif(not hasattr(os, "link"), reason="needs hard links")
+def test_a_proven_file_with_another_hard_link_is_kept_and_the_other_name_is_untouched(
+    both_folders,
+):
+    old = both_folders / "moodcheck"
+    outside = both_folders / "outside-copy"
+    os.link(old / "history.mcv", outside)
+    before = outside.read_bytes()
+    proof = _proven("history.mcv")
+    report = vault.DeleteReport()
+    vault.delete_vault(old_history=proof, report=report)
+    assert outside.read_bytes() == before
+    assert (old / "history.mcv").read_bytes() == before
+    assert report.kept == [old / "history.mcv"]
 
 
 def test_with_no_list_given_both_folders_are_emptied_as_before(both_folders):

@@ -565,6 +565,7 @@ def _old_proofs(passphrase: str) -> dict[str, str]:
 
 # Why an old history file was kept by a delete.
 WRONG, LINK, FOLDER, DAMAGED = "wrong", "link", "folder", "damaged"
+CHANGED = "changed"  # proven at unlock, but the locked re-check before the wipe kept it
 Kept = tuple[Path, str, str]  # the file, one of the four reasons above, and the detail
 
 
@@ -643,6 +644,11 @@ def _kept_text(kept: list[Kept], in_use: Path | None, tried: bool = True) -> str
                 f"Lisa cannot open that file ({detail}), so no passphrase can show it is "
                 "yours and this page cannot delete it. To remove it, " + TERMINAL
             )
+        elif reason == CHANGED:
+            text += (
+                "It was proven to be yours, but it changed or was replaced before it could "
+                "be wiped, so it was left alone. Unlock and delete again, or " + TERMINAL
+            )
         elif path == in_use:
             text += (
                 f"{_NOT_OPENED if tried else _NOT_CHECKED}, so it was left alone. To delete "
@@ -676,6 +682,7 @@ def _delete_checked() -> None:
     kept: list[Kept] = []
     proven: dict[str, str] = {}
     tried = True
+    report = vault.DeleteReport()
     try:
         opened = state.get("vault")
         if opened is not None:
@@ -700,7 +707,7 @@ def _delete_checked() -> None:
             kept, proven = _unproven(old, dict(state.get("old_proven") or {}), typed_now)
         also = _other_folder_with_files() if not kept else None
         # Only the proven names go: a file that appears or changes after this is kept.
-        deleted, partial = vault.delete_vault(old_history=proven), ""
+        deleted, partial = vault.delete_vault(old_history=proven, report=report), ""
     except vault.WrongPassphraseError as exc:
         state.delete_message = ("error", f"{exc}. Not deleted. Your history was not changed.")
         return
@@ -718,6 +725,9 @@ def _delete_checked() -> None:
         if state.get("vault") is not None:
             state.delete_message = ("error", f"{_relock(exc)} Not deleted.")
         return
+    # Say what the delete really did: a file the locked re-check kept is not "deleted".
+    listed = {path for path, _, _ in kept}
+    kept += [(path, CHANGED, "") for path in report.kept if path not in listed]
     _forget_unlocked()
     for key in ("saved", "save_problem"):
         state.pop(key, None)
@@ -740,6 +750,8 @@ def _delete_checked() -> None:
             state.delete_message = ("warning", f"Not everything was deleted. {partial}. {text}")
         else:
             state.delete_message = ("success", f"Deleted. {text}")
+    elif kept:
+        state.delete_message = ("warning", _kept_text(kept, vault.remaining_history(), tried))
     else:
         note = remind.leftover_note()
         state.delete_message = (

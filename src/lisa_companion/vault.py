@@ -53,7 +53,7 @@ import unicodedata
 import warnings
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -599,7 +599,8 @@ def _why(exc: OSError) -> str:
 
 
 def _read_file(path: Path) -> bytes:
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    # O_NONBLOCK: opening a FIFO in place of the file must not wait for a writer.
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
         fd = os.open(path, flags)
     except FileNotFoundError:
@@ -608,6 +609,8 @@ def _read_file(path: Path) -> bytes:
         raise VaultError(f"cannot read the history file: {_why(exc)}") from None
     try:
         with os.fdopen(fd, "rb") as fh:
+            if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                raise VaultError("the history file is not a regular file")
             blob = fh.read(MAX_FILE_BYTES + 1)
     except OSError as exc:
         raise VaultError(f"cannot read the history file: {_why(exc)}") from None
@@ -1006,6 +1009,69 @@ def _wipe_and_unlink(path: Path, *, wipe_links: bool = True) -> None:
     path.unlink()
 
 
+def _still_the_file(path: Path, info: os.stat_result) -> bool:
+    """Whether ``path`` still names the very file ``info`` (an ``fstat``) describes."""
+    try:
+        now = path.lstat()
+    except OSError:
+        return False
+    return stat.S_ISREG(now.st_mode) and (now.st_dev, now.st_ino) == (info.st_dev, info.st_ino)
+
+
+def _wipe_proven(path: Path, fingerprint: str) -> bool:
+    """Wipe and unlink ``path`` only if it is the file ``fingerprint`` describes.
+
+    Everything goes through one open handle, so the file proven is the file wiped: it is
+    opened without following a link (and without waiting on a FIFO), must be a regular file
+    with a single name, and its bytes are hashed from that handle. Just before the unlink
+    the path must still name the same file. Returns False, touching nothing, if any of that
+    fails; the file is then kept.
+    """
+    flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError:
+        return False
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            return False  # a hard link: wiping it would overwrite the other name too
+        if info.st_size > MAX_FILE_BYTES:
+            return False
+        blob = b""
+        while len(blob) <= MAX_FILE_BYTES:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            blob += chunk
+        if hashlib.sha256(blob).hexdigest() != fingerprint:
+            return False
+        if not _still_the_file(path, info):
+            return False
+        os.lseek(fd, 0, os.SEEK_SET)
+        remaining = info.st_size
+        while remaining > 0:
+            chunk_size = min(remaining, 1 << 20)
+            written = os.write(fd, secrets.token_bytes(chunk_size))
+            remaining -= written
+        os.fsync(fd)
+        if not _still_the_file(path, info):
+            return False  # the name now points elsewhere: do not unlink someone else's file
+        path.unlink()
+        return True
+    finally:
+        os.close(fd)
+
+
+@dataclass
+class DeleteReport:
+    """What ``delete_vault`` really did, by full path: history and temp files it removed, and
+    the history files it left alone (a file the proof did not cover, or that changed)."""
+
+    removed: list[Path] = field(default_factory=list)
+    kept: list[Path] = field(default_factory=list)
+
+
 def _remove_lock_and_directory(directory: Path) -> None:
     """After the file is gone: drop the lock file, and the directory if it is ours and empty."""
     (directory / LOCK_NAME).unlink(missing_ok=True)
@@ -1014,12 +1080,29 @@ def _remove_lock_and_directory(directory: Path) -> None:
             directory.rmdir()
 
 
-def _delete_owned(present: list[Path], stale: list[Path], problems: list[str]) -> None:
+def _delete_owned(
+    present: list[Path],
+    stale: list[Path],
+    problems: list[str],
+    *,
+    proven: Mapping[str, str] | None = None,
+    report: DeleteReport | None = None,
+) -> None:
     """History files first (so a stray entry cannot keep them alive), then temp copies. An
-    entry that is not a regular file is reported in ``problems`` and skipped."""
-    for target, wipe_links in [*((p, True) for p in present), *((p, False) for p in stale)]:
+    entry that is not a regular file is reported in ``problems`` and skipped.
+
+    With ``proven`` given, a history file goes only through ``_wipe_proven``; one that fails
+    its check is left in place and recorded in ``report.kept``."""
+    for target, is_history in [*((p, True) for p in present), *((p, False) for p in stale)]:
         try:
-            _wipe_and_unlink(target, wipe_links=wipe_links)
+            if proven is not None and is_history:
+                done = _wipe_proven(target, proven.get(target.name, ""))
+                if report is not None:
+                    (report.removed if done else report.kept).append(target)
+                continue
+            _wipe_and_unlink(target, wipe_links=is_history)
+            if report is not None:
+                report.removed.append(target)
         except VaultError as exc:
             problems.append(str(exc))
 
@@ -1085,7 +1168,10 @@ def other_default_dir() -> Path | None:
 
 
 def delete_vault(
-    directory: Path | None = None, *, old_history: Mapping[str, str] | None = None
+    directory: Path | None = None,
+    *,
+    old_history: Mapping[str, str] | None = None,
+    report: DeleteReport | None = None,
 ) -> bool:
     """Overwrite the history file (and stale temp files) once with random bytes, unlink them.
 
@@ -1105,9 +1191,15 @@ def delete_vault(
     locked, right before the wipe. Anything else stays, including a file that appeared or
     changed after the proof, and an empty mapping deletes no old history file. Temp copies and
     the lock file still go. ``None`` (the terminal command) deletes everything Lisa-owned.
+
+    Pass a ``DeleteReport`` as ``report`` to learn what really happened, even when this
+    raises: it lists the files removed and the history files left alone, by full path.
+    The proof is checked on one open handle (a link, a FIFO, a file with another hard link or
+    a changed file is kept), and the wipe goes through that same handle.
     """
+    report = report if report is not None else DeleteReport()
     if directory is not None:
-        return _delete_in(directory)
+        return _delete_in(directory, report=report)
     live = default_data_dir()
     try:
         other = other_default_dir()
@@ -1126,7 +1218,9 @@ def delete_vault(
                 except OSError as exc:  # cannot tell what is in it: say so, do not guess
                     unreadable.append((folder, exc))
                     continue
-            if _delete_in(folder, proven=old_history if folder != live else None):
+            if _delete_in(
+                folder, proven=old_history if folder != live else None, report=report
+            ):
                 deleted = True
                 cleaned.append(folder)
         except VaultError as exc:
@@ -1220,21 +1314,29 @@ def _combined_error(
 
 def _not_proven(paths: list[Path], proven: Mapping[str, str] | None) -> set[str]:
     """Names of the history files that a delete must leave alone: with ``proven`` given, all
-    but those listed whose fingerprint is unchanged and that are not links. Looked up by the
-    exact name, so a name with a path in it matches nothing."""
+    but those listed whose fingerprint is unchanged and that are regular files (not links, not
+    a FIFO). Looked up by the exact name, so a name with a path in it matches nothing. This is
+    an early filter; ``_wipe_proven`` checks again on the open file right before the wipe."""
     if proven is None:
         return set()
-    return {
-        p.name
-        for p in paths
-        if p.is_symlink()
-        or p.name not in proven
-        or file_fingerprint(p) is None
-        or file_fingerprint(p) != proven[p.name]
-    }
+    keep = set()
+    for p in paths:
+        try:
+            regular = stat.S_ISREG(p.lstat().st_mode)
+        except OSError:
+            regular = False
+        if not regular or p.name not in proven or file_fingerprint(p) != proven[p.name]:
+            keep.add(p.name)
+    return keep
 
 
-def _delete_in(directory: Path, proven: Mapping[str, str] | None = None) -> bool:
+def _delete_in(
+    directory: Path,
+    proven: Mapping[str, str] | None = None,
+    report: DeleteReport | None = None,
+) -> bool:
+    """Delete what is Lisa's in ``directory``. True only if something was really removed."""
+    report = report if report is not None else DeleteReport()
     paths = [directory / FILE_NAME, directory / LEGACY_FILE_NAME]  # both, so none is left behind
     try:
         if _is_link(directory):
@@ -1248,23 +1350,24 @@ def _delete_in(directory: Path, proven: Mapping[str, str] | None = None) -> bool
             p for p in owned if p.name in (FILE_NAME, LEGACY_FILE_NAME) and p.name not in keep
         ]
         stale = [p for p in owned if p.name not in OWNED_FILE_NAMES]
+        report.kept.extend(p for p in paths if p.name in keep and (p.exists() or p.is_symlink()))
         if not present and not stale:
             return False
         problems: list[str] = []
         lock = directory / LOCK_NAME
         if lock.is_symlink() or (lock.exists() and not lock.is_file()):
-            # An odd entry where the lock should be: the history must not survive it.
+            # An odd entry where the lock should be: the history must not survive it. With no
+            # lock to hold, each file is still proven again on its open handle before the wipe.
             problems.append(f"{LOCK_NAME} is not a regular file; left in place")
-            _delete_owned(present, stale, problems)
+            _delete_owned(present, stale, problems, proven=proven, report=report)
         else:
             with _locked(directory):
-                keep = _not_proven(paths, proven)  # again, right before the wipe
-                present = [p for p in present if p.name not in keep]
-                _delete_owned(present, stale, problems)
+                _delete_owned(present, stale, problems, proven=proven, report=report)
             try:
                 _remove_lock_and_directory(directory)
             except OSError as exc:
                 problems.append(f"cannot remove {LOCK_NAME}: {_why(exc)}")
+        keep |= {p.name for p in report.kept}
         if any((p.exists() or p.is_symlink()) and p.name not in keep for p in paths):
             raise VaultError(_still_there(problems))
         if problems:
@@ -1274,4 +1377,4 @@ def _delete_in(directory: Path, proven: Mapping[str, str] | None = None) -> bool
             )
     except OSError as exc:
         raise VaultError(f"cannot delete the history file: {_why(exc)}") from None
-    return True
+    return any(p.parent == directory for p in report.removed)
