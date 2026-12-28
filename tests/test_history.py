@@ -341,6 +341,7 @@ def test_delete_says_deleted_only_when_gone(monkeypatch, capsys, fast_kdf):
     _seed(monkeypatch, ("phq9", PHQ9_MILD))
     capsys.readouterr()
     monkeypatch.setattr(vault.Path, "unlink", lambda self, missing_ok=False: None)
+    monkeypatch.setattr(vault.os, "unlink", lambda *a, **k: None)  # the dir_fd path
     assert cli.main(["history", "delete", "--yes"]) == 1
     assert "Deleted." not in capsys.readouterr().out
 
