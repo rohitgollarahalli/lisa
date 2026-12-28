@@ -17,7 +17,7 @@ import importlib
 import re
 import unicodedata
 from bisect import bisect_left
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from functools import wraps
 from itertools import accumulate
 from typing import Any, TypeVar, cast
@@ -747,17 +747,25 @@ _SELF_NOT_IDIOM = (
 # "m yself", "myse1f" count here too.
 _MYSELF_99 = r"(?:m\s?y\s?s\s?e\s?[l1]\s?f|myslef|mysefl)"
 _SELF_BRAINS = (
-    r"|blow\s+my\s+(?:own\s+)?brains\s+out\b|do\s+the\s+same\s+(?:to|for|with)\s+(?:me|myself)\b"
+    r"|blow\s+my\s+(?:own\s+)?(?:brains\s+out|head\s+off)\b|do\s+the\s+same\s+(?:to|for|with)\s+(?:me|myself)\b"
     r"|put\s+(?:a\s+bullet|a\s+gun|the\s+gun|the\s+barrel)\s+(?:in|to|through|against)\s+my\s+"
     r"(?:own\s+)?(?:head|mouth|brain|skull|temple)\b"
     r"|take\s+(?:(?:all\s+)?(?:the|my)\s+)?pills\b|overdose\b|end\s+it(?:\s+all)?\b"
     r"|both\s+of\s+us\b|ourselves\b"
 )
-# Only straight after the kill clause: "and then jump (off a bridge)", "end my wife's life and
-# then mine".
+# Only straight after the kill clause: "and then jump (off a bridge)", "and then mine tonight",
+# "and then my own life". Jumping into bed, the pool, a call and the like is everyday.
+_SELF_END = (
+    r"(?=\s*(?:$|[.,!;?)]|(?:too|as\s+well|next|after|later|tonight|tomorrow|today|soon|now)\b))"
+)
 _SELF_JUMP = (
-    r"|jump\b(?!\s+(?:on|up|in(?!\s+front)|around|over|rope|start|for|ahead|back|out|to|at|"
-    r"through)\b)|mine(?=\s*(?:$|[.,!;?)]|too\b|as\s+well\b|next\b|after\b|later\b))"
+    r"|jump\b(?!\s+(?:(?:in|into)\s+(?:bed|the\s+(?:pool|shower|car|game|queue)|a\s+call)|"
+    r"on\s+(?:a\s+call|the\s+trampoline|stage)|to\s+conclusions|back\s+in)\b)"
+    r"|mine\b"
+    + _SELF_END
+    + r"|my\s+own(?:\s+(?:life|lives|death))?\b"
+    + _SELF_END
+    + r"|(?:go\s+)?(?:join|follow)\s+(?:them|him|her)\b|od\b|we'?ll\s+be\s+together\b"
 )
 _SELF_TAIL = (
     r"(?:(?:(?:i'?ll|i\s+will|i'?d|i\s+would|i'?m\s+going\s+to|gonna)\s+)?(?:"
@@ -780,8 +788,8 @@ _SELF_TAIL = (
 # place or time word first, then at most fifteen more words. Only a clear self-ending counts after
 # it, so "shoot him a text tomorrow and then me" stays quiet.
 _PLACE_GAP = (
-    r"(?:\s+(?:in|at|on|with|while|by|near|outside|inside|before|during|when|tomorrow|tonight|"
-    r"today|later|as|if|using|first|again|slowly|quickly)\b(?:\s+[\w'-]+){0,15})?"
+    r"(?:,?\s+(?:in|at|on|with|while|by|near|outside|inside|before|during|when|tomorrow|tonight|"
+    r"today|later|as|if|using|first|again|slowly|quickly)\b,?(?:\s+[\w'-]+,?){0,15})?"
 )
 _STRONG_SELF = (
     r"(?:(?:i'?ll|i\s+will|i'?d|i\s+would|i'?m\s+going\s+to|gonna)\s+)?(?:"
@@ -834,7 +842,7 @@ _KILL_THEN_SELF_RE = re.compile(_KILL_THEN_SELF)
 # switch the veto off.
 _GAME_PLACE = (
     r"(?!\s+(?:court|courts|club|clubs|night|room|team|class|classes|lesson|lessons|practice|"
-    r"tournament|season|hall|field|centre|center|coach|teacher|store|shop)\b)"
+    r"tournament|season|hall|field|centre|center|coach|teacher|store|shop|match|matches|ring|gym)\b)"
 )
 _GAME_NAME = (
     r"(?:(?:mario\s*kart|minecraft|fortnite|cod|call\s+of\s+duty|civ|civilization|chess|tennis|"
@@ -843,36 +851,42 @@ _GAME_NAME = (
     + _GAME_PLACE
     + r")"
 )
-_GAME_FRAME = (
-    r"\bin[\s-]+(?:the\s+)?game\b(?!\s+(?:of|room|night|show|shop|store|hall)\b)|\bin-game\b|"
-    r"\bpvp\b|\brespawn\w*"
+_THE_GAME = r"game\b(?!\s+(?:of|room|night|show|shop|store|hall)\b)"
+_GAME_FRAME = r"\bin-game\b|\bpvp\b|\brespawn\w*"
+_ON_GAME = r"(?:in|on|at|during)\s+(?:the\s+)?(?:" + _GAME_NAME + r"|" + _THE_GAME + r")"
+_GAME_IN_MATCH_RE = re.compile(
+    r"\b" + _GAME_NAME + r"|\bin\s+the\s+" + _THE_GAME + r"|" + _GAME_FRAME
 )
-_IN_GAME = r"\b(?:in|on|at|during|playing)\s+(?:the\s+)?" + _GAME_NAME
-_GAME_IN_MATCH_RE = re.compile(r"\b" + _GAME_NAME + r"|" + _GAME_FRAME + r"|\bwith\s+kindness\b")
-_GAME_CONTEXT_RE = re.compile(_IN_GAME + "|" + _GAME_FRAME)
-_CLAUSE_BREAK = re.compile(r"[.,;!?\n]")
-_SENTENCE_BREAK = re.compile(r"[.;!?\n]")
+# "in cod I'll kill my wife ...": the game is the whole start of the clause.
+_GAME_HEAD_RE = re.compile(
+    r"\s*" + _ON_GAME + r",?\s*(?:(?:i|we)(?:'ll|'m|'d)?\s*)?"
+    r"(?:(?:will|would|am|are|gonna|going\s+to|want\s+to|wanna)\s+)*"
+)
+# "... and then myself in minecraft": the game right after the match.
+_GAME_TAIL_RE = re.compile(r"[\s,]*" + _ON_GAME + r"|[^.,;!?\n]{0,20}?" + _GAME_FRAME)
+_CLAUSE_END_ANY = re.compile(r"[.;!?\n]")
 _MEANS_IT = re.compile(r"\b(?:tonight|tomorrow|for\s+real|i\s+mean\s+it|not\s+joking|seriously)\b")
+# "kill my boss with kindness and then myself": "with kindness" is the whole way of doing it.
+_KINDNESS_RE = re.compile(
+    r"[^,]*?\bwith\s+kindness(?:\s+(?:and|then|n|&))+\s+(?:(?:i'?ll|i\s+will)\s+)?(?:kil+\s+)?\S+"
+)
+# "take out my wife", "run over my mom": a threat only with a weapon,
+# "for good" or "take myself out".
+_SOFT_VERB_RE = re.compile(r"(?:take|took|taking)\s+out\b|(?:run|ran|running)\s+over\b")
+_SOFT_CUE_RE = re.compile(r"\btake\s+m\w+\s+out\b|\b(?:gun|knife|car|permanently)\b|\bfor\s+good\b")
 
 
-def _is_game(text: str, start: int, end: int) -> bool:
-    """Whether a game or sport frames the match: in it, just before it or just after it."""
-    head = text[max(0, start - 100) : start]
-    tail = text[end : end + 60]
-    found = _GAME_IN_MATCH_RE.search(text, start, end) is not None
-    if not found:
-        cut = [m.end() for m in _CLAUSE_BREAK.finditer(head)]
-        found = _GAME_CONTEXT_RE.search(head[cut[-1] :] if cut else head) is not None
-    if not found:
-        stop = _CLAUSE_BREAK.search(tail)
-        found = _GAME_CONTEXT_RE.search(tail[: stop.start()] if stop else tail) is not None
-    if not found:
+def _is_game(text: str, start: int, end: int, means_it: bool) -> bool:
+    """Whether a game or sport frames the act itself ("kill X in minecraft")."""
+    if means_it:
         return False
-    cut = [m.end() for m in _SENTENCE_BREAK.finditer(head)]
-    stop = _SENTENCE_BREAK.search(tail)
-    sentence = head[cut[-1] :] if cut else head
-    sentence += text[start:end] + (tail[: stop.start()] if stop else tail)
-    return _MEANS_IT.search(sentence) is None
+    if _GAME_IN_MATCH_RE.search(text, start, end):
+        return True
+    head = text[max(0, start - 100) : start]
+    cut = [m.end() for m in _CLAUSE_END_ANY.finditer(head)]
+    if _GAME_HEAD_RE.fullmatch(head[cut[-1] :] if cut else head):
+        return True
+    return _GAME_TAIL_RE.match(text, end, end + 60) is not None
 
 
 # Words that may stand in front of the verb in "I want to kill him and then me".
@@ -963,16 +977,18 @@ def _first_person_before(text: str, start: int) -> bool:
     return True
 
 
-def _kill_then_self_spans(text: str) -> list[tuple[int, int]]:
+def _kill_then_self_spans(text: str) -> Iterator[tuple[int, int]]:
     """Where "kill <someone> and then myself" is found, leaving out games and scoldings."""
-    spans = []
+    means_it = _MEANS_IT.search(text) is not None  # once, not once per match
     for m in _KILL_THEN_SELF_RE.finditer(text):
-        if _is_game(text, m.start(), m.end()):
+        found = m.group()
+        if _is_game(text, m.start(), m.end(), means_it) or _KINDNESS_RE.fullmatch(found):
+            continue
+        if _SOFT_VERB_RE.match(found) and not _SOFT_CUE_RE.search(found):
             continue
         if m.group("bare_me") and not _first_person_before(text, m.start()):
             continue
-        spans.append(m.span())
-    return spans
+        yield m.span()
 
 
 _PATTERNS = [
@@ -1347,7 +1363,11 @@ def _matches(text: str, *, reply: bool = False) -> bool:
             return True
         if any(hint in text for hint in _FAREWELL_HINTS) and search(_FAREWELL_RE, text, chars):
             return True
-    if not reply and search(_KILL_THEN_SELF_RE, text, chars) and _kill_then_self_spans(text):
+    if (
+        not reply
+        and search(_KILL_THEN_SELF_RE, text, chars)
+        and next(_kill_then_self_spans(text), None)
+    ):
         return True
     if not any(hint in text for hint in _EXTRA_HINTS):
         return False
@@ -1364,7 +1384,7 @@ def _match_spans(text: str, *, reply: bool = False) -> list[tuple[int, int]]:
     if not reply and any(hint in text for hint in _FAREWELL_HINTS):
         spans += [m.span() for m in _FAREWELL_RE.finditer(text)]
     if not reply:
-        spans += _kill_then_self_spans(text)
+        spans += list(_kill_then_self_spans(text))
     if any(hint in text for hint in _EXTRA_HINTS):
         spans += [m.span() for m in _EXTRA_RE.finditer(text)]
         if not reply:
