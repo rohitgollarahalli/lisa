@@ -616,7 +616,12 @@ def _unproven(
 TERMINAL = "run `lisa history delete` in a terminal: that needs no passphrase."
 
 
-def _kept_text(kept: list[Kept], in_use: Path | None) -> str:
+_NOT_OPENED = "None of the passphrases you gave opens it"
+# A history created in this session was never compared with the old folder's files.
+_NOT_CHECKED = "No passphrase was checked against it"
+
+
+def _kept_text(kept: list[Kept], in_use: Path | None, tried: bool = True) -> str:
     """What to say when the other default folder still holds a history after a delete."""
     parts = []
     for path, reason, detail in kept:
@@ -640,12 +645,12 @@ def _kept_text(kept: list[Kept], in_use: Path | None) -> str:
             )
         elif path == in_use:
             text += (
-                "None of the passphrases you gave opens it, so it was left alone. To delete "
+                f"{_NOT_OPENED if tried else _NOT_CHECKED}, so it was left alone. To delete "
                 "it too, type its passphrase and delete again, or " + TERMINAL
             )
         else:
             text += (
-                "None of the passphrases you gave opens it, so it was left alone. To delete "
+                f"{_NOT_OPENED if tried else _NOT_CHECKED}, so it was left alone. To delete "
                 "it too, " + TERMINAL
             )
         parts.append(text)
@@ -670,6 +675,7 @@ def _delete_checked() -> None:
         return
     kept: list[Kept] = []
     proven: dict[str, str] = {}
+    tried = True
     try:
         opened = state.get("vault")
         if opened is not None:
@@ -690,6 +696,7 @@ def _delete_checked() -> None:
         old = _old_history_folder()
         if old is not None:
             typed_now = [str(state.get(key) or "") for key in ("delete-pass", "delete-old-pass")]
+            tried = "old_proven" in state or any(typed_now)
             kept, proven = _unproven(old, dict(state.get("old_proven") or {}), typed_now)
         also = _other_folder_with_files() if not kept else None
         # Only the proven names go: a file that appears or changes after this is kept.
@@ -725,7 +732,7 @@ def _delete_checked() -> None:
         left = vault.remaining_history()
         if kept:
             lead = f"{partial}. " if partial else "Your history in use was deleted. "
-            state.delete_message = ("warning", f"{lead}{_kept_text(kept, left)} {text}")
+            state.delete_message = ("warning", f"{lead}{_kept_text(kept, left, tried)} {text}")
         elif left is not None:
             lead = f"{partial}. " if partial else "Your history in use was deleted. "
             state.delete_message = ("warning", f"{lead}{vault.remaining_text(left)}. {text}")
@@ -826,9 +833,13 @@ def history_page(country: str) -> None:
             submitted = st.form_submit_button("Unlock")
         if submitted:
             try:
-                state.vault = vault.Vault.open(passphrase)
+                opened_now = vault.Vault.open(passphrase)
                 # Checked now, while the passphrase is in hand; only the result is kept.
-                state.old_proven = _old_proofs(passphrase)
+                # Before the vault is stored, so a failure here cannot leave it unlocked
+                # with no proofs.
+                proofs = _old_proofs(passphrase)
+                state.vault = opened_now
+                state.old_proven = proofs
             except vault.WrongPassphraseError as exc:
                 st.error(f"{exc}. Try again.")
             except vault.VaultError as exc:

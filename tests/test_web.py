@@ -757,6 +757,43 @@ def test_unlock_keeps_the_result_of_the_check_and_not_the_passphrase(
             assert PASSPHRASE.encode() not in path.read_bytes()
 
 
+def test_a_failing_old_folder_check_does_not_leave_the_vault_unlocked(
+    fast_kdf, tmp_path, monkeypatch
+):
+    """The check runs before the vault is stored, so a crash cannot leave it open with no proofs."""
+    _default_location(tmp_path, monkeypatch)
+    make_history(fast_kdf, tmp_path / "lisa")
+    _old_history(fast_kdf, tmp_path, PASSPHRASE)
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(vault, "passphrase_proof", boom)
+    at = start("History")
+    at.text_input[0].set_value(PASSPHRASE)
+    button(at, "Unlock").click().run()
+    assert "vault" not in at.session_state and "old_proven" not in at.session_state
+
+
+def test_a_history_created_in_this_session_says_no_passphrase_was_checked(
+    fast_kdf, tmp_path, monkeypatch
+):
+    """Nothing was proven for the old file, and none was typed: do not say the passphrases
+    you gave failed to open it."""
+    _default_location(tmp_path, monkeypatch)
+    make_history(fast_kdf, tmp_path / "lisa")
+    _old_history(fast_kdf, tmp_path, OLD_PASSPHRASE)
+    at = start("History")
+    unlock(at)
+    del at.session_state["old_proven"]  # as for a history created after this page loaded
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    texts = [unescape(w.value) for w in at.warning]
+    assert any("No passphrase was checked against it" in t for t in texts)
+    assert not any("None of the passphrases you gave" in t for t in texts)
+    assert (tmp_path / "moodcheck" / "history.mcv").exists()
+
+
 def test_lock_forgets_everything_unlocking_learned(fast_kdf, tmp_path, monkeypatch):
     at = _unlock_with_same_passphrase_old(fast_kdf, tmp_path, monkeypatch)
     button(at, "Lock").click().run()
