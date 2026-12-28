@@ -1218,9 +1218,7 @@ def delete_vault(
                 except OSError as exc:  # cannot tell what is in it: say so, do not guess
                     unreadable.append((folder, exc))
                     continue
-            if _delete_in(
-                folder, proven=old_history if folder != live else None, report=report
-            ):
+            if _delete_in(folder, proven=old_history if folder != live else None, report=report):
                 deleted = True
                 cleaned.append(folder)
         except VaultError as exc:

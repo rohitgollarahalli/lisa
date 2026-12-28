@@ -713,9 +713,7 @@ def test_an_old_file_the_proof_does_not_match_is_reported_kept_not_deleted(both_
 
 
 @symlinks
-def test_an_odd_lock_entry_recheck_catches_a_swap_after_the_first_check(
-    both_folders, monkeypatch
-):
+def test_an_odd_lock_entry_recheck_catches_a_swap_after_the_first_check(both_folders, monkeypatch):
     old = both_folders / "moodcheck"
     proof = _proven("history.mcv")
     target = both_folders / "lock-target"
