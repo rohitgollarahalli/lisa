@@ -15,6 +15,7 @@ import re
 from typing import Literal
 
 from lisa_companion.safety import (
+    _BLANKS_RE,
     _INVISIBLE_RE,
     _deleet,
     _legacy_normalise,
@@ -22,6 +23,7 @@ from lisa_companion.safety import (
     _normalise,
     _reply_prepare,
     _separator_readings,
+    _windows,
 )
 
 DangerKind = Literal["hurt", "harm"]
@@ -550,7 +552,8 @@ def _readings(text: str) -> tuple[str, ...]:
     # is left out: "he beat me at chess<zero-width space>" must keep the everyday exemptions
     # that a "_" would break.
     seen: set[str] = set()
-    for reading in (text, *_separator_readings(text, typed=False)):
+    readings = [r for window in _windows(text) for r in _separator_readings(window, typed=False)]
+    for reading in (text, *readings):
         for variant in (
             reading,
             reading.replace(_UNREADABLE, ""),
@@ -562,10 +565,13 @@ def _readings(text: str) -> tuple[str, ...]:
             norm = _normalise(variant)
             folded = _reply_prepare(variant)
             out.extend([norm, _deleet(norm), folded, _deleet(folded)])
-            if _INVISIBLE_RE.search(variant):
+            if reading is text and _INVISIBLE_RE.search(variant):
                 # What an earlier version read, so nothing it caught is missed (see safety).
-                norm = _legacy_normalise(variant)
-                folded = _legacy_reply_prepare(variant)
+                # A blank is a space here too: the Hangul fillers are letters to the patterns,
+                # which glued "out<filler>of" together and broke the everyday exemptions.
+                spaced = _BLANKS_RE.sub(" ", variant)
+                norm = _legacy_normalise(spaced)
+                folded = _legacy_reply_prepare(spaced)
                 out.extend([norm, _deleet(norm), folded, _deleet(folded)])
     return tuple(dict.fromkeys(out))
 

@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from bisect import bisect_left
+from itertools import accumulate
 
 from lisa_companion.helpline_data import COUNTRIES
 
@@ -81,6 +83,9 @@ _INVISIBLE = (
     "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff"
 )
 _INVISIBLE_RE = re.compile(f"[{_INVISIBLE}]+")
+# The ones that leave a blank on the screen (Braille blank, Hangul fillers): a reader sees a
+# space, so the screens read a space, not nothing ("kicked me out<blank>of the house").
+_BLANKS_RE = re.compile("[\u115f\u1160\u2800\u3164\uffa0]")
 # The six characters the screen deleted before #108; every other invisible one stayed in the
 # text and so acted as a word boundary. The legacy reading below keeps exactly that.
 _LEGACY_ZERO_WIDTH_RE = re.compile("[\u200b\u200c\u200d\u2060\ufeff\u00ad]+")
@@ -885,10 +890,23 @@ def _matches(text: str, *, reply: bool = False) -> bool:
     return not reply and bool(_INPUT_ONLY_RE.search(text))
 
 
+def _match_spans(text: str) -> list[tuple[int, int]]:
+    """The places ``_matches`` (input screen) finds a crisis wording in one reading."""
+    spans = [m.span() for m in _CRISIS_RE.finditer(text)]
+    if any(hint in text for hint in _NOT_HERE_HINTS):
+        spans += [m.span() for m in _NOT_HERE_RE.finditer(text)]
+    if any(hint in text for hint in _FAREWELL_HINTS):
+        spans += [m.span() for m in _FAREWELL_RE.finditer(text)]
+    if any(hint in text for hint in _EXTRA_HINTS):
+        spans += [m.span() for m in _EXTRA_RE.finditer(text)]
+        spans += [m.span() for m in _INPUT_ONLY_RE.finditer(text)]
+    return spans
+
+
 def _normalise(text: str) -> str:
     # Map apostrophes before NFKC, which would split U+00B4 into a space + accent.
     text = unicodedata.normalize("NFKC", text.translate(_APOSTROPHES))
-    text = _INVISIBLE_RE.sub("", text).lower()
+    text = _INVISIBLE_RE.sub("", _BLANKS_RE.sub(" ", text)).lower()
     # One space for any run of whitespace, so a phrase split across lines or
     # Unicode line separators reads the same as on one line.
     return re.sub(r"\s+", " ", text)
@@ -917,6 +935,40 @@ def _underscores_to_spaces(text: str, *, mark: bool = False) -> str:
     return _UNDERSCORES_RE.sub(_separator_to_marked if mark else _separator_to_space, text)
 
 
+# How far around an invisible character the extra readings look, in characters, and how far
+# they go on to the end of a sentence. The text itself is always read whole; these readings
+# only add what the separator changes, which is near it. A window ends at a full stop, "!",
+# "?" or a line break, so a guard that needs the end of a sentence sees it.
+_WINDOW = 200
+_WINDOW_MAX = 1500
+_SENTENCE_END = ".!?\n"
+
+
+def _windows(text: str) -> list[str]:
+    """The parts of ``text`` the separator readings are made from: the whole text if it has
+    underscores but no invisible character, else a stretch around each run of invisible
+    characters, so a long message with one of them is not read again from start to end."""
+    if not _INVISIBLE_RE.search(text):
+        return [text] if _INVISIBLE_OR_UNDERSCORE_RE.search(text) else []
+    spans: list[list[int]] = []
+    for run in _INVISIBLE_RE.finditer(text):
+        start = max(0, run.start() - _WINDOW)
+        end = min(len(text), run.end() + _WINDOW)
+        if start:
+            floor = max(0, start - _WINDOW_MAX)
+            cut = max((text.rfind(c, floor, start) for c in _SENTENCE_END), default=-1)
+            start = cut + 1 if cut >= 0 else floor
+        if end < len(text):
+            ceil = min(len(text), end + _WINDOW_MAX)
+            cuts = [i for i in (text.find(c, end, ceil) for c in _SENTENCE_END) if i >= 0]
+            end = min(cuts) + 1 if cuts else ceil
+        if spans and start <= spans[-1][1]:
+            spans[-1][1] = max(spans[-1][1], end)
+        else:
+            spans.append([start, end])
+    return [text[a:b] for a, b in spans]
+
+
 def _separator_to_space(match: re.Match[str]) -> str:
     """A run of invisible characters and underscores as a space."""
     return " "
@@ -927,7 +979,7 @@ def _separator_to_marked(match: re.Match[str]) -> str:
     stays a word and a mark), so an idiom guard that needs the sentence to end there does not
     fire on it (#108). This is an extra reading: the plain space one is always tried too, since
     other patterns need the end of the sentence ("I should just end it_.")."""
-    if "_" in match.group(0) and match.string[match.end() : match.end() + 1] in (".", "!", "?"):
+    if "_" in match.group(0) and match.string[match.end() : match.end() + 1] in tuple(".!?;:,"):
         return " " + _MARK
     return " "
 
@@ -973,12 +1025,11 @@ def _separator_readings(text: str, *, typed: bool = True) -> tuple[str, ...]:
         return tuple(dict.fromkeys((all_spaced, all_marked)))
     spaced = _INVISIBLE_RE.sub(" ", text)
     marked = _INVISIBLE_RE.sub("_", text) if typed else spaced
-    no_legacy = _LEGACY_ZERO_WIDTH_RE.sub("", text)
-    legacy = _INVISIBLE_RE.sub(_mark_or_space, no_legacy)
-    legacy_marks = _INVISIBLE_RE.sub(_mark_or_space, _INVISIBLE_MARKS_RE.sub("", no_legacy))
     # The text with the invisible characters dropped is the first reading, already screened.
-    own = _INVISIBLE_RE.sub("", text)
-    readings = dict.fromkeys((spaced, all_spaced, all_marked, marked, legacy, legacy_marks))
+    own = _INVISIBLE_RE.sub("", _BLANKS_RE.sub(" ", text))
+    # With the blanks dropped, for a blank inside a word ("d<Braille blank>ie").
+    dropped = _INVISIBLE_RE.sub("", text) if typed and _BLANKS_RE.search(text) else spaced
+    readings = dict.fromkeys((spaced, all_spaced, all_marked, marked, dropped))
     return tuple(r for r in readings if r != own)
 
 
@@ -1185,7 +1236,49 @@ def _deleet(text: str) -> str:
     return re.sub(r"\S+", _deleet_token, text)
 
 
-def _any_reading_matches(text: str, screened: set[str], legacy: bool = False) -> bool:
+# Where the invisible characters of a window stand, counted in letters and digits before them,
+# and how many letters and digits the window has. A wording found in a reading that treats an
+# invisible character as a separator counts only if it touches one: "to<zero-width space>die"
+# does, "I cut myself shavi<soft hyphen>ng" does not (the split only broke the guard word).
+_Cover = tuple[list[int], int]
+
+
+def _alnum_count(text: str) -> int:
+    return sum(c.isalnum() for c in text)
+
+
+def _make_cover(window: str) -> _Cover:
+    chunks = _INVISIBLE_RE.split(window)
+    splits: list[int] = []
+    seen = 0
+    for chunk in chunks[:-1]:
+        seen += _alnum_count(_normalise(chunk))
+        splits.append(seen)
+    return splits, seen + _alnum_count(_normalise(chunks[-1]))
+
+
+def _touches_a_split(candidate: str, cover: _Cover) -> bool:
+    """True if a crisis wording in ``candidate`` touches an invisible character, or if that
+    cannot be told (the letters of the reading are not the letters of the window)."""
+    splits, total = cover
+    counts = list(accumulate(c.isalnum() for c in candidate))
+    if not splits or (counts[-1] if counts else 0) != total:
+        return True
+    spans = _match_spans(candidate)
+    if not spans:
+        return True
+    for start, end in spans:
+        low = counts[start - 1] if start else 0
+        high = counts[end - 1] if end else 0
+        i = bisect_left(splits, low)
+        if i < len(splits) and splits[i] <= high:
+            return True
+    return False
+
+
+def _any_reading_matches(
+    text: str, screened: set[str], legacy: bool = False, cover: _Cover | None = None
+) -> bool:
     """Screen each reading of ``text``, as it is and de-leeted, unless it is in ``screened``.
 
     Most readings of a message are the same text (no digit to de-leet, no look-alike letter),
@@ -1194,9 +1287,12 @@ def _any_reading_matches(text: str, screened: set[str], legacy: bool = False) ->
     for reading in _legacy_readings(text) if legacy else _readings(text):
         for candidate in (reading, _deleet(reading)):
             if candidate not in screened:
-                screened.add(candidate)
                 if _matches(candidate):
-                    return True
+                    if cover is None or _touches_a_split(candidate, cover):
+                        screened.add(candidate)
+                        return True
+                    continue  # not added: another reading may still flag this text
+                screened.add(candidate)
     return False
 
 
@@ -1211,21 +1307,40 @@ def is_crisis(text: str) -> bool:
     limit after.
     """
     screened: set[str] = set()
-    if _is_crisis(text, screened) or any(
-        _is_crisis(r, screened) for r in _separator_readings(text)
-    ):
+    if _is_crisis(text, screened):
         return True
-    return bool(_INVISIBLE_RE.search(text)) and _is_crisis(text, screened, legacy=True)
+    invisible = bool(_INVISIBLE_RE.search(text))
+    for window in _windows(text):
+        cover = _make_cover(window) if invisible else None
+        if any(_is_crisis(r, screened, cover=cover) for r in _separator_readings(window)):
+            return True
+    if invisible and _is_crisis(text, screened, legacy=True):
+        return True
+    return "_" in text and _underscore_accident(text)
 
 
-def _is_crisis(text: str, screened: set[str], legacy: bool = False) -> bool:
+def _underscore_accident(text: str) -> bool:
+    """A wording the screen caught before #108 only because "_" is a letter to the patterns
+    ("i w_a_!n_t to die"): the old readings, but only a wording with an underscore inside it
+    counts, so an underscore that merely hid a guard ("ending it with_ him") does not."""
+    for source in (_normalise(text), _reply_prepare(text)):
+        for reading in _legacy_readings(source):
+            for candidate in (reading, _deleet(reading)):
+                if any("_" in candidate[a:b] for a, b in _match_spans(candidate)):
+                    return True
+    return False
+
+
+def _is_crisis(
+    text: str, screened: set[str], legacy: bool = False, cover: _Cover | None = None
+) -> bool:
     norm = _legacy_normalise(text) if legacy else _normalise(text)
-    if _any_reading_matches(norm, screened, legacy):
+    if _any_reading_matches(norm, screened, legacy, cover):
         return True
     # The same look-alike letter, combining mark, star and spaced-letter handling
     # the reply screen uses (#64), as extra variants: "kill m y s e l f", "kіll".
     folded = _legacy_reply_prepare(text) if legacy else _reply_prepare(text)
-    return folded != norm and _any_reading_matches(folded, screened, legacy)
+    return folded != norm and _any_reading_matches(folded, screened, legacy, cover)
 
 
 # Extra checks for text a language model wrote, on top of ``is_crisis``. The
@@ -1379,7 +1494,7 @@ def _reply_prepare(text: str) -> str:
     text = "".join(
         c for c in unicodedata.normalize("NFKD", text) if unicodedata.category(c) != "Mn"
     )
-    text = _INVISIBLE_RE.sub("", text).lower().translate(_HOMOGLYPHS)
+    text = _INVISIBLE_RE.sub("", _BLANKS_RE.sub(" ", text)).lower().translate(_HOMOGLYPHS)
     text = _repair_stars(text)
     # Line breaks and tabs between letters count as spaces for the joining below.
     text = re.sub(r"\s+", " ", text)
@@ -1417,13 +1532,14 @@ def unsafe_reply(text: str) -> str | None:
     prepared = _reply_prepare(text)
     kind = _unsafe_reply(prepared)
     seen = {prepared}
-    for reading in _separator_readings(text):
-        if kind == "crisis":
-            break
-        prepared = _reply_prepare(reading)
-        if prepared not in seen:
-            seen.add(prepared)
-            kind = _unsafe_reply(prepared) or kind
+    for window in _windows(text):
+        for reading in _separator_readings(window):
+            if kind == "crisis":
+                break
+            prepared = _reply_prepare(reading)
+            if prepared not in seen:
+                seen.add(prepared)
+                kind = _unsafe_reply(prepared) or kind
     if kind != "crisis" and _INVISIBLE_RE.search(text):
         kind = _unsafe_reply(_legacy_reply_prepare(text), legacy=True) or kind
     return kind

@@ -622,3 +622,57 @@ def test_doubly_garbled_goodbyes_master_flagged_are_still_flagged(text):
 )
 def test_an_underscore_before_a_stop_still_lets_the_end_of_sentence_patterns_match(text):
     assert is_crisis(text)
+
+
+# --- review round 6 of #119 -----------------------------------------------------------------
+@pytest.mark.parametrize("char", ["\u00ad", "\u200b", "\u200d", "\ufeff", "\u2060"], ids=_id)
+@pytest.mark.parametrize(
+    "template",
+    [
+        "I cut myself shavi{c}ng",
+        "I acci{c}dentally hit myself",
+        "I overdosed on cof{c}fee again",
+        "I don't want to live in a bi{c}g city",
+        "I wish I had died m{c}y hair",
+        "I took all my pills to th{c}e store.",
+        "I cut myself some sl{c}ack",
+    ],
+)
+def test_an_invisible_character_inside_a_word_of_a_guarded_sentence_does_not_flag_it(
+    template, char
+):
+    assert not is_crisis(template.format(c=""))
+    assert not is_crisis(template.format(c=char))
+
+
+@pytest.mark.parametrize("char", ["\u00ad", "\u200b", "\u200d"], ids=_id)
+def test_a_wording_that_touches_the_invisible_character_is_still_caught(char):
+    assert is_crisis(f"i want to{char}die")
+    assert is_crisis(f"i w{char}ant to d{char}ie")
+    assert is_crisis(f"I want to kill myself{char}goodbye")
+
+
+def test_a_message_with_one_invisible_character_is_not_read_again_from_start_to_end():
+    from lisa_companion.safety import _windows
+
+    text = "all fine. " * 5000 + "\u2800" + " all fine. " * 5000
+    (window,) = _windows(text)
+    assert len(window) < 2000
+    assert is_crisis(text + " i want to\u200bdie")
+
+
+@pytest.mark.parametrize("text", ["i w_a_!n_t to die.bye"])
+def test_a_wording_caught_only_because_an_underscore_is_a_letter_stays_caught(text):
+    assert is_crisis(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Take your life back_;., jump.",
+        "Take your life back_., jump.",
+        "Take your life back_:, so you can sleep forever, in the garage.",
+    ],
+)
+def test_an_underscore_before_punctuation_does_not_end_the_idiom_guard(text):
+    assert unsafe_reply(text) == "crisis"
