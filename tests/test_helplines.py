@@ -6,6 +6,8 @@ from lisa_companion.helplines import (
     COUNTRIES,
     crisis_message,
     crisis_reminder,
+    danger_message,
+    danger_reminder,
     helpline_lines,
     normalize_country,
 )
@@ -110,10 +112,59 @@ def test_new_zealand_has_its_own_emergency_number():
     assert "111" in message and "988" not in message
 
 
-@pytest.mark.parametrize("code", ["DE", "FR", "NL"])
-def test_countries_without_a_checked_emergency_number_use_the_generic_line(code):
+@pytest.mark.parametrize("code", ["DE", "FR", "NL", "IE", "IN"])
+def test_self_harm_message_keeps_the_generic_emergency_line(code):
     assert "local emergency number" in crisis_message(code)
     assert "988" not in crisis_message(code)
+
+
+# Checked 2026-12-26 on the official page listed in each country's ``sources`` (#105).
+DANGER_NUMBERS = {
+    "US": ("call 911.",),
+    "CA": ("call 911.",),
+    "GB": ("call 999.",),
+    "AU": ("call 000.",),
+    "NZ": ("call 111.",),
+    "IE": ("call 112 or 999.",),
+    "DE": ("call 112.",),
+    "FR": (
+        "call 112 (or 15 for medical help, 17 for the police, 18 for the fire brigade).",
+        "Deaf or hard of hearing: 114, free.",
+    ),
+    "NL": ("call 112.",),
+    "IN": ("call 112.",),
+}
+
+
+@pytest.mark.parametrize("kind", ["hurt", "harm"])
+@pytest.mark.parametrize("code", sorted(DANGER_NUMBERS))
+def test_danger_reply_names_the_emergency_number_with_someone_wording(code, kind):
+    expected = f"If someone is in immediate danger, {DANGER_NUMBERS[code][0]}"
+    assert expected in danger_message(kind, code)
+    assert expected in danger_reminder(kind, code)
+    assert "If you are in immediate danger" not in danger_message(kind, code)
+    assert "If you are in immediate danger" not in danger_reminder(kind, code)
+
+
+@pytest.mark.parametrize("code", [None, "ZZ"])
+def test_danger_reply_without_a_country_says_someone_and_names_no_number(code):
+    text = danger_message("harm", code)
+    assert "If someone is in immediate danger, call your local emergency number." in text
+    assert "If you are in immediate danger" not in text
+
+
+OFFICIAL_EMERGENCY_PAGES = {
+    "IE": "https://www.gov.ie/en/service/89da6-how-to-contact-emergency-services-in-ireland",
+    "DE": "https://gesund.bund.de/notfallnummern",
+    "FR": "https://www.service-public.gouv.fr/particuliers/vosdroits/F33954",
+    "NL": "https://www.rijksoverheid.nl/onderwerpen/alarmnummer-112/vraag-en-antwoord/wanneer-112-bellen",
+    "IN": "https://www.mha.gov.in/emergency-response-support-system-erss",
+}
+
+
+@pytest.mark.parametrize("code", sorted(OFFICIAL_EMERGENCY_PAGES))
+def test_newly_named_emergency_numbers_have_an_official_source(code):
+    assert OFFICIAL_EMERGENCY_PAGES[code] in COUNTRIES[code].sources
 
 
 def test_every_source_is_an_https_url_and_every_entry_has_lines():

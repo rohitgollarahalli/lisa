@@ -51,7 +51,7 @@ import sys
 import time
 import unicodedata
 import warnings
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -271,9 +271,38 @@ def default_data_dir() -> Path:
     current, legacy = base / DIRECTORY_NAME, base / LEGACY_DIRECTORY_NAME
     # Use the old directory while it holds the only history, even if an empty ``lisa``
     # directory has appeared, so the old history is never silently left behind.
-    if not (current / FILE_NAME).exists() and (legacy / LEGACY_FILE_NAME).exists():
+    if not _history_in_current(current) and _exists(legacy / LEGACY_FILE_NAME):
         return legacy
     return current
+
+
+def _history_in_current(current: Path) -> bool:
+    """Whether ``lisa`` holds ``history.lisa``. Refuses to guess when it cannot look.
+
+    If the folder cannot be read, falling back to the old ``moodcheck`` history would show,
+    add to or delete the wrong history without a word, so this fails with a plain message.
+    """
+    try:
+        os.stat(current / FILE_NAME)
+    except PermissionError as exc:
+        raise VaultLocationError(
+            f"cannot read {current} ({_why(exc)}), so Lisa cannot tell which history is "
+            "yours. Fix the folder's permissions and try again"
+        ) from exc
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def _exists(path: Path) -> bool:
+    """``Path.exists`` that answers False when the path cannot be checked.
+
+    Python 3.14 already behaves this way; on 3.10 to 3.13 ``Path.exists`` raises
+    ``PermissionError`` for a file inside an unreadable folder, which would crash before
+    the caller can say what was not checked. Only used for the old ``moodcheck`` folder:
+    an unreadable one is reported by ``delete_vault`` and never chosen as the live folder.
+    """
+    return os.path.exists(path)
 
 
 def _same_file(a: Path, b: Path) -> bool:
@@ -700,6 +729,60 @@ def _key_matches(header: dict[str, Any], check: bytes) -> bool:
     return isinstance(expected, str) and hmac.compare_digest(expected, _key_check(check))
 
 
+def _unlock(
+    blob: bytes, passphrase: str
+) -> tuple[tuple[bytes, bytes], Kdf, bytes, list[dict[str, Any]], Plan | None]:
+    """Decrypt a history file's bytes. ``WrongPassphraseError`` or ``VaultCorruptError``."""
+    header_bytes, header, ciphertext = _parse(blob)
+    kdf, salt, nonce = _header_fields(header)
+    keys = _subkeys(kdf.derive(passphrase, salt))
+    if not _key_matches(header, keys[1]):
+        raise WrongPassphraseError("wrong passphrase, or the file's key settings were changed")
+    records, plan = _decrypt(keys[0], nonce, ciphertext, header_bytes)
+    return keys, kdf, salt, records, plan
+
+
+def history_files(directory: Path) -> list[Path]:
+    """The history files in ``directory`` under either name. A link is listed, never followed;
+    a folder that cannot be read lists nothing."""
+    paths = (directory / FILE_NAME, directory / LEGACY_FILE_NAME)
+    return [path for path in paths if os.path.lexists(path)]
+
+
+def check_history_file(path: Path) -> None:
+    """Check that ``path`` is a history file Lisa could open with the right passphrase.
+
+    Raises ``VaultLocationError`` when its folder is one Lisa refuses to use (a link, another
+    user's, or open to other users) and ``VaultCorruptError`` or ``VaultError`` when the file
+    is damaged, unreadable or not a Lisa history. No passphrase is involved.
+    """
+    _secure_directory(path.parent, create=False)
+    _header_fields(_parse(_read_file(path))[1])
+
+
+def passphrase_proof(path: Path, passphrase: str) -> str:
+    """Show that ``passphrase`` opens this one history file; return the file's fingerprint.
+
+    Unlike ``Vault.open`` this names the file, so each of two history files in one folder is
+    checked on its own. The fingerprint (SHA-256 of the encrypted file) says nothing about
+    the passphrase; a caller keeps it instead of the passphrase and compares it with
+    ``file_fingerprint`` later, to know the file it is about to delete is the one that was
+    opened. Raises like ``Vault.open``.
+    """
+    _secure_directory(path.parent, create=False)
+    blob = _read_file(path)
+    _unlock(blob, passphrase)
+    return hashlib.sha256(blob).hexdigest()
+
+
+def file_fingerprint(path: Path) -> str | None:
+    """SHA-256 of the file as it is now, or None if it cannot be read (or is a link)."""
+    try:
+        return hashlib.sha256(_read_file(path)).hexdigest()
+    except VaultError:
+        return None
+
+
 class Vault:
     """An unlocked history. Build one with ``create`` or ``open``."""
 
@@ -759,12 +842,7 @@ class Vault:
         directory = directory or default_data_dir()
         _secure_directory(directory, create=False)
         blob = _read_file(directory / _history_name(directory))
-        header_bytes, header, ciphertext = _parse(blob)
-        kdf, salt, nonce = _header_fields(header)
-        keys = _subkeys(kdf.derive(passphrase, salt))
-        if not _key_matches(header, keys[1]):
-            raise WrongPassphraseError("wrong passphrase, or the file's key settings were changed")
-        records, plan = _decrypt(keys[0], nonce, ciphertext, header_bytes)
+        keys, kdf, salt, records, plan = _unlock(blob, passphrase)
         return cls(directory, keys, kdf, salt, records, plan)
 
     # operations
@@ -951,24 +1029,201 @@ def _still_there(problems: list[str]) -> str:
     return f"{message}: {'; '.join(problems)}" if problems else message
 
 
-def delete_vault(directory: Path | None = None) -> bool:
+def _is_link(path: Path) -> bool:
+    """A symbolic link or, on Windows, a directory junction (which ``is_symlink`` misses)."""
+    if path.is_symlink():
+        return True
+    is_junction = getattr(path, "is_junction", None)  # Python 3.12+
+    if is_junction is not None:
+        return bool(is_junction())
+    if sys.platform == "win32":
+        # Python 3.10 and 3.11 have no ``is_junction``: read the reparse data ourselves.
+        # Comparing resolved paths as text would also flag a plain folder whose name differs
+        # only in letter case or 8.3 short form, and delete would then refuse it.
+        try:
+            return _is_reparse_link(os.lstat(path))
+        except (OSError, ValueError):
+            return False
+    return False
+
+
+_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+_LINK_TAGS = (
+    getattr(stat, "IO_REPARSE_TAG_SYMLINK", 0xA000000C),
+    getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003),  # a directory junction
+)
+
+
+def _is_reparse_link(info: os.stat_result) -> bool:
+    """Whether a Windows ``lstat`` result is a symbolic link or a directory junction.
+
+    Other reparse points (a OneDrive placeholder, a deduplicated file) are ordinary folders
+    to the user and are not links. If the tag cannot be read, any reparse point counts as a
+    link: refusing to delete through it is the safe side.
+    """
+    if not getattr(info, "st_file_attributes", 0) & _REPARSE_POINT:
+        return False
+    tag = getattr(info, "st_reparse_tag", None)
+    return tag is None or tag in _LINK_TAGS
+
+
+def other_default_dir() -> Path | None:
+    """The other default data folder (``lisa`` or the old ``moodcheck``) next to the live one.
+
+    Only when the location comes from the platform default, not from ``$LISA_DATA_DIR`` or
+    ``$MOODCHECK_DATA_DIR``: a folder the user chose is never joined with a neighbour. Returns
+    None when it does not exist, is a link, or there is no such pair.
+    """
+    if os.environ.get("LISA_DATA_DIR") or os.environ.get(LEGACY_DATA_DIR_VARIABLE):
+        return None
+    live = default_data_dir()
+    names = {DIRECTORY_NAME: LEGACY_DIRECTORY_NAME, LEGACY_DIRECTORY_NAME: DIRECTORY_NAME}
+    if live.name not in names:
+        return None
+    other = live.with_name(names[live.name])
+    return other if other.is_dir() and not _is_link(other) else None
+
+
+def delete_vault(directory: Path | None = None, *, keep_old_history: Collection[str] = ()) -> bool:
     """Overwrite the history file (and stale temp files) once with random bytes, unlink them.
 
     Also removes the lock file, and the directory if it is named ``lisa`` and empty.
     Returns False if there was nothing to delete. No passphrase is needed. Raises
     ``VaultError`` if the file is still there afterwards. See ``DELETE_NOTE`` for what this
     cannot guarantee.
+
+    With no ``directory`` (the default location), the other default folder (the old
+    ``moodcheck`` one, or ``lisa``) is emptied too, and first, so a half-done delete never
+    leaves the old history as the only one. Both folders are always tried; if one fails,
+    the other is still deleted and the errors are raised together at the end. The history
+    files of the other folder named in ``keep_old_history`` (``history.lisa``,
+    ``history.mcv``) stay: a caller that could not prove the passphrase for one of them
+    names it there. Its other history file, temp copies and lock file still go.
     """
-    directory = directory or default_data_dir()
+    if directory is not None:
+        return _delete_in(directory)
+    live = default_data_dir()
+    try:
+        other = other_default_dir()
+    except OSError:
+        other = None
+    folders = (other, live) if other else (live,)
+    deleted = False
+    errors: list[tuple[Path, VaultError]] = []
+    unreadable: list[tuple[Path, OSError]] = []
+    cleaned: list[Path] = []  # folders where something was deleted and nothing went wrong
+    for folder in folders:
+        try:
+            if folder != live:
+                try:
+                    owned_files(folder)
+                except OSError as exc:  # cannot tell what is in it: say so, do not guess
+                    unreadable.append((folder, exc))
+                    continue
+            if _delete_in(folder, keep=keep_old_history if folder != live else ()):
+                deleted = True
+                cleaned.append(folder)
+        except VaultError as exc:
+            errors.append((folder, exc))
+    if not errors and not unreadable:
+        return deleted
+    if len(folders) == 1:
+        raise errors[0][1]
+    raise _combined_error(live, cleaned, errors, unreadable)
+
+
+def remaining_history() -> Path | None:
+    """After a delete at the default location: the history Lisa would still open, if any.
+
+    A delete never follows a linked folder and can fail on one it may not change, yet
+    ``default_data_dir`` can still pick such a folder. Callers use this so they never say
+    "Deleted" while a history is about to show up as the user's own (issue #92).
+    """
+    try:
+        folder = default_data_dir()
+        return folder / _history_name(folder) if Vault.exists(folder) else None
+    except (VaultError, OSError):
+        return None
+
+
+def remaining_text(path: Path) -> str:
+    """What to say about the history that ``remaining_history`` found (no final full stop)."""
+    lead = f"NOT everything was deleted: a history is still at {path}, and Lisa now uses it. "
+    folder = path.parent
+    try:
+        folder_is_link = _is_link(folder)
+    except OSError:
+        folder_is_link = False
+    if folder_is_link:
+        return lead + (
+            f"The folder {folder} is a link to another folder, and Lisa never deletes "
+            "through a link. Remove that link yourself, or delete the history file in the "
+            "folder it leads to"
+        )
+    if path.is_symlink():
+        return lead + (
+            "That file is a symbolic link, which Lisa never follows or deletes. Remove the "
+            "link yourself"
+        )
+    return lead + (
+        "Lisa could not remove it (it cannot change a folder it may not write to). Fix the "
+        "folder's permissions and delete again, or delete that file yourself"
+    )
+
+
+class MultiFolderError(VaultError):
+    """The live folder and the old one were both handled and at least one could not be.
+
+    ``live_deleted`` is True when the history of the folder in use was removed (even if a
+    leftover stayed), False when it is still on disk: callers use it to word what they say.
+    """
+
+    def __init__(self, message: str, live_deleted: bool) -> None:
+        super().__init__(message)
+        self.live_deleted = live_deleted
+
+
+def _combined_error(
+    live: Path,
+    cleaned: list[Path],
+    errors: list[tuple[Path, VaultError]],
+    unreadable: list[tuple[Path, OSError]],
+) -> VaultError:
+    """One error for a delete that touched both default folders. Each folder is named with
+    what happened to it; a history still present outranks a leftover."""
+    parts: list[str] = []
+    for folder, exc in errors:
+        parts.append(
+            f"{folder}: {exc}" if folder == live else f"{folder} could not be cleaned: {exc}"
+        )
+    for folder, os_exc in unreadable:
+        parts.append(
+            f"{folder} could not be read ({_why(os_exc)}), so it was not checked; "
+            "it may hold an older Lisa history"
+        )
+    parts.extend(f"{folder} was cleaned: its Lisa files were deleted" for folder in cleaned)
+    text = "; ".join(parts) + ". Fix the folder's permissions and run `lisa history delete` again"
+    if not unreadable and all(isinstance(exc, PartialDeleteError) for _, exc in errors):
+        return PartialDeleteError(text)
+    # A partly failed live folder still had its history removed.
+    live_deleted = live in cleaned or any(
+        folder == live and isinstance(exc, PartialDeleteError) for folder, exc in errors
+    )
+    return MultiFolderError(text, live_deleted)
+
+
+def _delete_in(directory: Path, keep: Collection[str] = ()) -> bool:
     paths = [directory / FILE_NAME, directory / LEGACY_FILE_NAME]  # both, so none is left behind
     try:
-        if directory.is_symlink():
+        if _is_link(directory):
             raise VaultLocationError(f"{directory} is a symbolic link; refusing to use it")
         for path in paths:
-            if path.is_symlink():
+            if path.is_symlink() and path.name not in keep:
                 raise VaultLocationError(f"{path} is a symbolic link; refusing to use it")
         owned = owned_files(directory)
-        present = [p for p in owned if p.name in (FILE_NAME, LEGACY_FILE_NAME)]
+        present = [
+            p for p in owned if p.name in (FILE_NAME, LEGACY_FILE_NAME) and p.name not in keep
+        ]
         stale = [p for p in owned if p.name not in OWNED_FILE_NAMES]
         if not present and not stale:
             return False
@@ -985,7 +1240,7 @@ def delete_vault(directory: Path | None = None) -> bool:
                 _remove_lock_and_directory(directory)
             except OSError as exc:
                 problems.append(f"cannot remove {LOCK_NAME}: {_why(exc)}")
-        if any(path.exists() or path.is_symlink() for path in paths):
+        if any((p.exists() or p.is_symlink()) and p.name not in keep for p in paths):
             raise VaultError(_still_there(problems))
         if problems:
             raise PartialDeleteError(

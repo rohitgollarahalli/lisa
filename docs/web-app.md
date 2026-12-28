@@ -36,7 +36,11 @@ lisa web --port 8600 --country GB --engine ollama
   same encrypted file as `lisa checkin --save`. History unlocks with that passphrase for
   the open session only ("Lock" forgets it, and it locks itself after 10 minutes without
   activity), shows a table, a chart per measure and the trend, and deletes the file after you
-  type `DELETE` and prove you have the passphrase (unlocked history, or type it).
+  type `DELETE` and prove you have the passphrase (unlocked history, or type it). An older
+  history in the old `moodcheck` folder is deleted too when the passphrase you unlocked with
+  opened it (checked once, at unlock; only the result is kept, not the passphrase) or one
+  typed in the extra box opens it; if not, it stays and the page says that not everything was
+  deleted and how to remove it.
 - **Idle lock:** the open page checks the clock every 15 seconds, so an untouched tab
   locks too, within about 10 minutes and 15 seconds (a browser may slow the timer of a
   hidden tab, so it can take a little longer). Clicking or sending something restarts the

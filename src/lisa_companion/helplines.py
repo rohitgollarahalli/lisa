@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from lisa_companion.helpline_data import COUNTRIES, EMERGENCY, Country
+from lisa_companion.helpline_data import COUNTRIES, DANGER_EMERGENCY, EMERGENCY, Country
 from lisa_companion.safety import CRISIS_MESSAGE, CRISIS_REMINDER, US_DEFAULT_LINES
 
 FIND_A_HELPLINE = "https://findahelpline.com"  # free directory run by ThroughLine
@@ -94,7 +94,7 @@ _DANGER_CLOSING = "I'm still here if you want to keep typing."
 def _danger_emergency(country: Country | None) -> str:
     """The emergency line for a danger reply: never the self-harm wording ("hurt yourself")."""
     if country is None:
-        return EMERGENCY
+        return DANGER_EMERGENCY
     return country.danger_emergency or country.emergency
 
 

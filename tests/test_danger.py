@@ -670,7 +670,10 @@ def test_self_harm_wins_over_danger():
 @pytest.mark.parametrize("code", [None, "ZZ", *COUNTRIES])
 def test_danger_message_has_emergency_line_and_directory(kind, code):
     message = danger_message(kind, code)
-    assert any(w in message for w in ("emergency", "call 911", "call 999", "call 000", "call 111"))
+    assert any(
+        w in message
+        for w in ("emergency", "call 911", "call 999", "call 000", "call 111", "call 112")
+    )
     has_abuse_line = kind == "hurt" and code in COUNTRIES and COUNTRIES[code].abuse_lines
     directory = DIRECTORY_LINE if has_abuse_line or kind == "harm" else f"  - {FIND_A_HELPLINE}"
     assert directory in message.splitlines()
@@ -703,7 +706,7 @@ def test_country_without_a_verified_abuse_line_points_to_the_directory(code):
     assert "these people can help" not in message
     assert "find a free, confidential abuse helpline for your country here:" in message
     assert f"  - {FIND_A_HELPLINE}" in lines
-    assert "emergency" in message.lower() or "call 911" in message
+    assert "emergency" in message.lower() or "call 911" in message or "call 112" in message
     assert len([line for line in lines if line.startswith("  - ")]) == 2  # no abuse line
 
 
@@ -832,7 +835,7 @@ def test_german_abuse_line_source_is_the_page_that_shows_the_number():
 def test_fallback_shows_the_directory_before_the_emergency_line(code):
     bullets = [x for x in danger_message("hurt", code).splitlines() if x.startswith("  - ")]
     assert bullets[0] == f"  - {FIND_A_HELPLINE}"
-    assert "emergency" in bullets[1] or "911" in bullets[1]
+    assert "emergency" in bullets[1] or "911" in bullets[1] or "112" in bullets[1]
 
 
 def test_hurt_intro_fits_a_victim_and_a_witness():
