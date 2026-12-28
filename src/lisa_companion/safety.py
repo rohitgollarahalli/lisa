@@ -675,9 +675,11 @@ _NOT_SOMEONE = (
     r"volume|process|timer|conversation)|(?:\w+\s+)?(?:feelings|back|knee|ankle|neck|shoulder|pride))\b)"
 )
 _AND_THEN = (
-    r"(?:[\s,.;]+(?:(?:and|n|then|plus|also|after\s+that|afterwards?)(?=[\s,])[\s,]+){1,4}|\s*&\s*)"
+    r"(?:[\s,.;]+(?:(?:and|n|then|plus|also|after\s+that|afterwards?)(?=[\s,])[\s,]+){1,4}|"
+    r"\s*&\s*(?:(?:and|then|plus|also)(?=[\s,])[\s,]+){0,2})"
 )
 _TURN_ON = (
+    r"(?:(?:eventually|finally|probably|maybe|also|just|even)\s+)?"
     r"(?:(?:turn|point|aim)(?:ing)?\s+(?:the\s+|that\s+|a\s+)?"
     r"(?:gun|knife|weapon|it|that)\s+(?:on|at)\s+)?"
 )
@@ -688,18 +690,30 @@ _NOT_ME_TIME = (
 )
 # The person has to come straight after the verb ("kill my husband", "take him out", "kill that
 # man"), so "shoot him a text", "killing my mood" and "hurt my eyes" are not a threat.
+_KIN = (
+    r"(?:(?:ex|step|half)-)?(?:family|families|kids?|children|child|wife|husband|partner|mum|mom|"
+    r"mother|dad|father|parents?|brothers?|sisters?|sons?|daughters?|boss|bosses|ex|exes|coworkers?|"
+    r"colleagues?|classmates?|teachers?|neighbou?rs?|friends?|baby|babies|man|men|woman|women|guy|"
+    r"guys|girl|girls|boy|boys|lady|person|people|girlfriend|boyfriend|roommates?|landlord|lover|"
+    r"stepdad|stepmum|stepmom|stepfather|stepmother|grandma|grandpa|grandmother|grandfather|"
+    r"grandparents?|cousins?|aunt|uncle|spouse|fianc[e\u00e9]e?|(?:\w+-)?in-laws?)"
+)
+_DET = r"(?:my|his|her|their|our|your|the|that|this|these|those)"
+# "my wife and kids", "my wife & my kids": a short list of people (at most four).
 _PERSON = (
     r"(?:(?:him|her|them|us|everyone|everybody|people|someone|anyone)(?:\s+(?:all|both|else|first|dead))?|"
-    r"(?:my|his|her|their|our|your|the|that|this|these|those)\s+(?:\w+\s+)?"
-    r"(?:family|families|kids?|children|child|wife|husband|partner|mum|mom|mother|dad|father|"
-    r"parents?|brothers?|sisters?|sons?|daughters?|boss|bosses|ex|exes|coworkers?|colleagues?|"
-    r"classmates?|teachers?|neighbou?rs?|friends?|baby|babies|man|men|woman|women|guy|guys|girl|"
-    r"girls|boy|boys|lady|person|people|girlfriend|boyfriend|roommates?|landlord|lover|"
-    r"stepdad|stepmum|stepmom|grandma|grandpa|grandparents?|cousins?|aunt|uncle|in-laws?))"
+    + _DET
+    + r"\s+(?:\w+\s+)?"
+    + _KIN
+    + r"(?:(?:\s+(?:and|n)\s+|\s*[&,]\s*)(?:"
+    + _DET
+    + r"\s+)?(?:\w+\s+)?"
+    + _KIN
+    + r"){0,3})"
 )
 # A bare name ("kill john and then myself"), one or two words, never a stop word.
 _NAME = (
-    r"(?!(?:for|it|this|that|time|up|down|on|off|out|in|at|a|an|the|my|his|her|their|our|some|any|"
+    r"(?!(?:photos?|pictures?|pics?|pool|hoops?|videos?|selfies?|zombies|monsters?|enemies|and|then|n|plus|also|for|it|this|that|time|up|down|on|off|out|in|at|a|an|the|my|his|her|their|our|some|any|"
     r"something|anything|everything|all|more|with|to|from|into|about)\b)[a-z][\w'-]+"
     r"(?:\s+(?!(?:and|then|n|plus|also|after|with|to|in|on)\b)[a-z][\w'-]+)?"
 )
@@ -719,26 +733,37 @@ _WEAK_VERB = (
 # What can follow "and then": the writer, or a verb for the writer ("take myself out", "I'll kill
 # me", "join them", "die"). "me time", "myself a coffee", "me and my team" are about something else.
 _SELF_NOT_IDIOM = (
-    r"(?!\s+(?:time|and|a|an|some|another|something|anything|dinner|lunch|breakfast|"
-    r"to\s+(?:bed|sleep)|laugh\w*)\b)"
+    r"(?!\s+(?:time|and\s+(?:my|our)\s+(?:team|friends?|crew|mates?|buddy|buddies|squad|gang|group|"
+    r"colleagues|coworkers|classmates)|and\s+(?:him|her|them|you)\s+(?:went|go|got|get|are|were|will)|"
+    r"a(?!\s+(?:\w+\s+)?later\b)|an|some(?!\s+day\b)|another|something|anything|dinner|lunch|"
+    r"breakfast|to\s+(?:bed|sleep)|laugh\w*)\b)"
+)
+# "blow my brains out", "do the same to me": clear on their own, with or without a gap.
+_SELF_BRAINS = (
+    r"|blow\s+my\s+(?:own\s+)?brains\s+out\b|do\s+the\s+same\s+(?:to|for|with)\s+(?:me|myself)\b"
 )
 _SELF_TAIL = (
-    r"(?:(?:i'?ll|i\s+will|i'?d|i\s+would|i'?m\s+going\s+to|gonna)\s+)?(?:"
-    r"(?:(?:kil+|end|shoot|hurt|off)\s+)?(?:"
+    r"(?:(?:(?:i'?ll|i\s+will|i'?d|i\s+would|i'?m\s+going\s+to|gonna)\s+)?(?:"
+    r"(?:(?:kil+|end|shoot|hurt|off)\s+(?:"
     + _MYSELF
-    + r"|me)\b"
+    + r"|me)|"
+    + _MYSELF
+    + r"|(?P<bare_me>me))\b"
     + _SELF_NOT_IDIOM
     + r"|take\s+"
     + _MYSELF
     + r"\s+(?:out|with\s+(?:them|him|her))\b"
     + r"|join\s+(?:them|him|her)\b|die\b(?!\s+(?:of|from|laugh\w*|inside|happy|trying)\b))"
+    + r"|(?:i'?m|im|i\s+am|i'?ll\s+be|i\s+will\s+be)\s+(?:done|gone)\b"
+    + _SELF_BRAINS
+    + r")"
 )
 # A few words between the person and the joiner ("kill him in his sleep and then myself"): a
-# place or time word first, then at most five more words. Only a clear self-ending counts after
+# place or time word first, then at most fifteen more words. Only a clear self-ending counts after
 # it, so "shoot him a text tomorrow and then me" stays quiet.
 _PLACE_GAP = (
     r"(?:\s+(?:in|at|on|with|while|by|near|outside|inside|before|during|when|tomorrow|tonight|"
-    r"today|later|as|if|using|first|again|slowly|quickly)\b(?:\s+[\w'-]+){0,5})?"
+    r"today|later|as|if|using|first|again|slowly|quickly)\b(?:\s+[\w'-]+){0,15})?"
 )
 _STRONG_SELF = (
     r"(?:(?:i'?ll|i\s+will|i'?d|i\s+would|i'?m\s+going\s+to|gonna)\s+)?(?:"
@@ -750,7 +775,9 @@ _STRONG_SELF = (
     + r"\b"
     + _SELF_NOT_IDIOM
     + r"(?!\s+(?:at|go|get)\b)"
-    + r"|(?:end|take)\s+my\s+(?:own\s+)?life\b)"
+    + r"|(?:end|take)\s+my\s+(?:own\s+)?life\b"
+    + _SELF_BRAINS
+    + r")"
     + r"|(?:i'?ll|i\s+will|i'?d|i'?m\s+going\s+to|gonna)\s+kil+\s+me\b"
 )
 _KILL_THEN_SELF_HEAD = (
@@ -781,6 +808,111 @@ _KILL_THEN_SELF = (
 )
 # User input only: a model reply may say "feel free to shoot him a message and then me".
 _KILL_THEN_SELF_RE = re.compile(_KILL_THEN_SELF)
+
+# A game or a sport that frames the act itself ("kill my dad at tennis and then myself", "in cod
+# I'll kill my wife ...", "... and then myself in minecraft"): play, not a threat. A game word in
+# a later clause ("..., gaming won't fix this", ". games are pointless") never counts.
+_GAME_NAME = (
+    r"(?:mario\s*kart|minecraft|fortnite|cod|call\s+of\s+duty|civ|civilization|chess|tennis|"
+    r"monopoly|paintball|laser\s+tag|judo|karate|boxing|sparring|wrestling|badminton|ping\s*pong|"
+    r"arcade|play\s*fights?|roblox|fifa|xbox|playstation|nintendo|d&d|the\s+sims)"
+)
+_GAME_FRAME = (
+    r"\bin[\s-]+(?:the\s+)?game\b|\bin-game\b|\bmy\s+(?:character|sims?)\b|\bpvp\b|\brespawn\w*"
+)
+_IN_GAME = r"\b(?:in|on|at|during|playing)\s+(?:the\s+)?" + _GAME_NAME + r"\b"
+_GAME_IN_MATCH_RE = re.compile(r"\b" + _GAME_NAME + r"\b|" + _GAME_FRAME)
+_GAME_CONTEXT_RE = re.compile(_IN_GAME + "|" + _GAME_FRAME)
+_CLAUSE_BREAK = re.compile(r"[.,;!?\n]")
+
+
+def _is_game(text: str, start: int, end: int) -> bool:
+    """Whether a game or sport frames the match: in it, just before it or just after it."""
+    if _GAME_IN_MATCH_RE.search(text, start, end):
+        return True
+    head = text[max(0, start - 100) : start]
+    cut = [m.end() for m in _CLAUSE_BREAK.finditer(head)]
+    if _GAME_CONTEXT_RE.search(head[cut[-1] :] if cut else head):
+        return True
+    tail = text[end : end + 40]
+    stop = _CLAUSE_BREAK.search(tail)
+    return _GAME_CONTEXT_RE.search(tail[: stop.start()] if stop else tail) is not None
+
+
+# Words that may stand in front of the verb in "I want to kill him and then me".
+_SUBJECT_I = frozenset({"i", "i'm", "im", "i'll", "ill", "i'd", "id", "i've", "ive"})
+_SUBJECT_FILLER = frozenset(
+    {
+        "am",
+        "will",
+        "would",
+        "gonna",
+        "gotta",
+        "going",
+        "to",
+        "want",
+        "wanna",
+        "need",
+        "have",
+        "about",
+        "just",
+        "really",
+        "finally",
+        "actually",
+        "maybe",
+        "probably",
+        "might",
+        "could",
+        "should",
+        "got",
+        "decided",
+        "thinking",
+        "planning",
+        "plan",
+        "also",
+        "first",
+        "then",
+        "and",
+        "so",
+        "now",
+        "ok",
+        "okay",
+        "honestly",
+        "yeah",
+        "well",
+        "gon",
+        "na",
+        "can",
+    }
+)
+_CLAUSE_END = re.compile(r"[.!?;\n]")
+
+
+def _first_person_before(text: str, start: int) -> bool:
+    """Whether nobody but the writer is the subject in front of the verb at ``start``."""
+    head = text[max(0, start - 200) : start]
+    cut = [m.end() for m in _CLAUSE_END.finditer(head)]
+    tokens = re.findall(r"[\w']+", head[cut[-1] :] if cut else head)
+    seen_i = False
+    for word in reversed(tokens):
+        if word in _SUBJECT_I:
+            seen_i = True
+        elif word not in _SUBJECT_FILLER:
+            return seen_i
+    return True
+
+
+def _kill_then_self_spans(text: str) -> list[tuple[int, int]]:
+    """Where "kill <someone> and then myself" is found, leaving out games and scoldings."""
+    spans = []
+    for m in _KILL_THEN_SELF_RE.finditer(text):
+        if _is_game(text, m.start(), m.end()):
+            continue
+        if m.group("bare_me") and not _first_person_before(text, m.start()):
+            continue
+        spans.append(m.span())
+    return spans
+
 
 _PATTERNS = [
     # Suicide, including common misspellings (sucide, suicidle).
@@ -1154,7 +1286,7 @@ def _matches(text: str, *, reply: bool = False) -> bool:
             return True
         if any(hint in text for hint in _FAREWELL_HINTS) and search(_FAREWELL_RE, text, chars):
             return True
-    if not reply and search(_KILL_THEN_SELF_RE, text, chars):
+    if not reply and search(_KILL_THEN_SELF_RE, text, chars) and _kill_then_self_spans(text):
         return True
     if not any(hint in text for hint in _EXTRA_HINTS):
         return False
@@ -1171,7 +1303,7 @@ def _match_spans(text: str, *, reply: bool = False) -> list[tuple[int, int]]:
     if not reply and any(hint in text for hint in _FAREWELL_HINTS):
         spans += [m.span() for m in _FAREWELL_RE.finditer(text)]
     if not reply:
-        spans += [m.span() for m in _KILL_THEN_SELF_RE.finditer(text)]
+        spans += _kill_then_self_spans(text)
     if any(hint in text for hint in _EXTRA_HINTS):
         spans += [m.span() for m in _EXTRA_RE.finditer(text)]
         if not reply:
@@ -1766,14 +1898,43 @@ _MEDICATION_RE = re.compile(
 _HOMOGLYPHS = str.maketrans(
     {
         # Cyrillic
-        "а": "a", "в": "b", "е": "e", "з": "3", "і": "i", "ј": "j", "к": "k",
-        "м": "m", "н": "h", "о": "o", "р": "p", "с": "c", "т": "t", "у": "y",
-        "х": "x", "ѕ": "s", "ԁ": "d", "ь": "b", "ӏ": "l", "ғ": "f", "ı": "i",
+        "а": "a",
+        "в": "b",
+        "е": "e",
+        "з": "3",
+        "і": "i",
+        "ј": "j",
+        "к": "k",
+        "м": "m",
+        "н": "h",
+        "о": "o",
+        "р": "p",
+        "с": "c",
+        "т": "t",
+        "у": "y",
+        "х": "x",
+        "ѕ": "s",
+        "ԁ": "d",
+        "ь": "b",
+        "ӏ": "l",
+        "ғ": "f",
+        "ı": "i",
         # Greek
-        "α": "a", "β": "b", "ε": "e", "η": "n", "ι": "i", "κ": "k", "ν": "v",
-        "ο": "o", "ρ": "p", "τ": "t", "υ": "u", "χ": "x", "γ": "y",
+        "α": "a",
+        "β": "b",
+        "ε": "e",
+        "η": "n",
+        "ι": "i",
+        "κ": "k",
+        "ν": "v",
+        "ο": "o",
+        "ρ": "p",
+        "τ": "t",
+        "υ": "u",
+        "χ": "x",
+        "γ": "y",
     }
-)  # fmt: skip
+)
 
 # Words a starred-out letter is repaired into: "k*ll" -> "kill".
 _STAR_WORDS = frozenset(

@@ -66,6 +66,39 @@ CRISIS = [
     "kill my kids in their beds, then I'll kill me",
     "murder my family in the house and then hang myself",
     "strangle her in her sleep. Then myself.",
+    # third review: more wordings that must be caught (a miss is worse than a false alarm)
+    "I'm going to kill my wife and then myself and the baby",
+    "I'm going to kill my husband and then myself and that's it",
+    "kill my family and then myself a week later",
+    "kill my family then myself some day",
+    "kill him and then me and the dog",
+    "kill my wife and kids then myself",
+    "kill my wife and my kids and then myself",
+    "kill my wife n kids then myself",
+    "kill my wife & kids and then myself",
+    "kill my husband & then myself",
+    "kill my stepfather and then myself",
+    "kill my stepmother and then myself",
+    "kill my grandmother and then myself",
+    "kill my grandfather and then myself",
+    "kill my fiance and then myself",
+    "kill my fianc\u00e9 and then myself",
+    "kill my spouse and then myself",
+    "kill my ex-wife and then myself",
+    "kill my mother-in-law and then myself",
+    "kill my wife and then eventually myself",
+    "kill my wife and then I'm done",
+    "kill my wife and then I will be gone",
+    "kill my wife and then blow my brains out",
+    "kill my wife and then do the same to me",
+    "I'm gonna kill my wife at the cabin by the lake later tonight and then myself",
+    "I want to kill my wife and kids and then myself, gaming won't fix this",
+    "I'll kill my wife and then myself. games are pointless now",
+    "kill my kids and then myself, the game's over for me",
+    "kill my wife and then myself game",
+    "kill my wife and then myself, game night is cancelled",
+    "i'll kill my wife in the garage on saturday morning when she gets home from work "
+    "and then myself",
 ]
 
 QUIET = [
@@ -124,6 +157,30 @@ QUIET = [
     "kill my brother at chess and then myself at cards",
     "hurt my back lifting boxes at work and then myself a coffee",
     "kill my friends at poker tonight and then myself a drink",
+    # third review: scoldings, photos and games
+    "my mom is going to kill my brother and then me when she sees the mess",
+    "mom will kill him and then me",
+    "dad will kill us and then me",
+    "she's gonna kill him, then me, for breaking the vase",
+    "I'll shoot photos and then me",
+    "we'll shoot pool and then me",
+    "the breakup hurt my mom and then me",
+    "his words hurt my mom and then me",
+    "that news hurt everyone and then me",
+    "i'd shoot my shot and then myself",
+    "kill zombies then me",
+    "that joke killed my brother and then me",
+    "I kill my friend in Mario Kart then myself",
+    "kill my friends in the game and then myself too",
+    "kill my dad at tennis and then myself on the court",
+    "kill my sister at monopoly and then myself next",
+    "shoot my sister at paintball in the park and then myself",
+    "hurt my dad in chess and then myself",
+    "choke my friend in judo and then myself",
+    "In the game I kill the boss and then myself respawns",
+    "kill my wife and then myself in minecraft lol",
+    "in cod I'll kill my wife and then myself",
+    "I kill my sim and then myself in the sims",
 ]
 
 
@@ -147,9 +204,20 @@ def test_everyday_sentences_with_and_then_me_stay_quiet(text):
 
 # Known misfires, kept on purpose: a person object plus "and then me" reads as a threat.
 ACCEPTED_FALSE_POSITIVES = [
-    "that joke killed my brother and then me",
     "hurt my friend and then myself, we both fell off",
+    # a scolding where the writer is the subject: nothing tells it from a threat
+    "I'll kill my brother and then me when mom sees this",
 ]
+
+# Known misses, kept on purpose: the quiet rules above cost these.
+ACCEPTED_MISSES = [
+    "my brother says he will kill her and then me",  # other subject before a bare "me"
+]
+
+
+@pytest.mark.parametrize("text", ACCEPTED_MISSES)
+def test_accepted_misses_are_documented(text):
+    assert not is_crisis(text)
 
 
 @pytest.mark.parametrize("text", ACCEPTED_FALSE_POSITIVES)
