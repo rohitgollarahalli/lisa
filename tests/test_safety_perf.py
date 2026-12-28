@@ -292,11 +292,17 @@ def _repeat_filler(start, filler, size):
 
 
 # Wall-clock limits fail on a busy CI runner (#95), so compare the screen with itself:
-# 4x the input must cost about 4x the time. A backtracking pattern grows faster
-# (quadratic is about 16x). Both sizes are timed on the same machine at nearly the same
-# moment, so load cancels out; CPU time (not wall time) ignores the
-# time this process spent waiting for a core, and best-of-N drops runs a busy neighbour
+# 4x the input should cost about 4x the time, and a pattern whose cost grows faster
+# than the input (quadratic is about 16x) fails. Both sizes are timed on the same
+# machine at nearly the same moment, so load cancels out. CPU time ignores the time
+# this process spent waiting for a core, and best-of-N drops runs a busy neighbour
 # still spoiled (cache, frequency).
+#
+# Limits, on purpose: the small run is floored at 5 ms, and most cases finish below
+# that, so for them this is really a "50,000 characters in under 45 ms of CPU" cap.
+# It catches growth that is worse than linear, not a constant-factor slowdown. The
+# screen also works in fixed windows, so backtracking inside one window stays bounded
+# and would not show up here as growth.
 GROWTH_FACTOR = 4
 MAX_GROWTH = 9  # linear is about 4; quadratic is about 16
 
