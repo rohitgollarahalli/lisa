@@ -175,3 +175,45 @@ def test_ci_runs_the_tests_from_an_unpacked_sdist():
     assert "--sdist" in text
     assert "tar -xzf" in text
     assert "python -m pytest" in text.split("tar -xzf", 1)[1]
+
+
+# --- #67: the licence of the bundled WHO-5 text must be visible where licences are read ----
+
+NOTICES = "THIRD_PARTY_NOTICES.md"
+
+
+def test_notices_file_names_each_instrument_with_licence_and_url():
+    text = (ROOT / NOTICES).read_text()
+    for needle in (
+        "WHO-5",
+        "CC BY-NC-SA 3.0 IGO",
+        "https://creativecommons.org/licenses/by-nc-sa/3.0/igo",
+        "WHO/UCN/MSD/MHE/2024.1",
+        "PHQ-9",
+        "GAD-7",
+        "PHQ-2",
+        "Pfizer",
+        "No permission is required",
+    ):
+        assert needle in text, needle
+
+
+def test_license_readme_and_metadata_point_at_the_notices():
+    assert NOTICES in (ROOT / "LICENSE").read_text()
+    assert NOTICES in (ROOT / "README.md").read_text()
+    pyproject = (ROOT / "pyproject.toml").read_text()
+    assert f'"{NOTICES}"' in pyproject and "CC BY-NC-SA" in pyproject
+
+
+def test_who5_definition_carries_the_licence_next_to_the_text():
+    from lisa_companion.screening import measures
+
+    src = Path(measures.__file__).read_text()
+    start = src.index("WHO5 = Questionnaire(")
+    assert "CC BY-NC-SA 3.0 IGO" in src[start - 900 : start]
+    assert "CC BY-NC-SA 3.0 IGO" in measures.WHO5.credit
+
+
+@pytest.mark.parametrize("kind", ["wheel", "sdist"])
+def test_artifact_ships_the_notices(artifacts, kind):
+    assert any(n.endswith(NOTICES) for n in artifacts[kind]), f"{NOTICES} is not in the {kind}"

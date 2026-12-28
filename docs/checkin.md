@@ -76,7 +76,7 @@ lisa checkin --measure gad7 --country GB
   spirits" as in the 2015 review; the 1998 form prints "cheerful in good spirits". Lisa uses
   only the total-score cut-offs; it does not apply the separate rule, sometimes cited for
   the WHO-5, of looking further when a single item is answered 0 or 1.
-- **WHO-5 licence.** The WHO-5 document is (c) World Health Organization 2024 and is
+- **WHO-5 licence.** See also [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). The WHO-5 document is (c) World Health Organization 2024 and is
   available under the Creative Commons Attribution-NonCommercial-ShareAlike 3.0 IGO licence
   (CC BY-NC-SA 3.0 IGO, <https://creativecommons.org/licenses/by-nc-sa/3.0/igo>), checked
   in the

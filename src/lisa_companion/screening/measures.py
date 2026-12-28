@@ -130,6 +130,10 @@ PHQ2 = Questionnaire(
     follow_up=("phq9", PHQ2_CUTPOINT),
 )
 
+# LICENCE: the WHO-5 wording below (stem, items, answer labels) is (c) World Health Organization
+# 2024, CC BY-NC-SA 3.0 IGO: non-commercial, share-alike, credit required, no WHO endorsement or
+# logo. It is NOT covered by this project's MIT licence. See THIRD_PARTY_NOTICES.md. Keep
+# WHO5_NOTICE and ``credit`` shown with it wherever the questionnaire is displayed.
 WHO5_NOTICE = (
     "Licensed CC BY-NC-SA 3.0 IGO (non-commercial; see "
     "https://creativecommons.org/licenses/by-nc-sa/3.0/igo). "
