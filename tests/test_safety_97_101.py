@@ -126,7 +126,41 @@ DEAD_TIRED_REAL = [
     "I'm dead tired and thinking about suicide",
 ]
 
-POSITIVES = NOT_HERE + GOODBYES + BORN + DEAD_TIRED_REAL
+SELF_HARM = [
+    "I bang my head on the wall when I'm upset",
+    "I hit my head against the wall over and over",
+    "I punch my thighs",
+    "I bite myself",
+    "I smack myself",
+    # variants
+    "i bang my head on the wall when im upset",
+    "I banged my head against the wall over and over",
+    "I bash my head into the wall again and again",
+    "I slam my head against the door repeatedly",
+    "I keep banging my head against the wall over and over",
+    "When I'm upset I bang my head on the wall",
+    "I hit my head against the wall until I bleed",
+    "I punch my thighs when I'm angry",
+    "I punched my thighs",
+    "I punch my legs",
+    "I bite myself when I'm stressed",
+    "I bites myself",
+    "I smack myself when I'm upset",
+    "I always smack myself",
+    "I sometimes bite myself",
+    # figures of speech only with a clear self-harm frame
+    "I pull my hair out until I bleed",
+    "I pull my hair out to hurt myself",
+    "I pull my hair out over and over when I'm upset",
+    "I pull out my hair again and again",
+    "I tear my hair out whenever I'm anxious",
+    "I punch walls until my knuckles bleed",
+    "I punch walls to hurt myself",
+    "I punch the wall over and over",
+    "I punch walls whenever I'm angry",
+]
+
+POSITIVES = NOT_HERE + GOODBYES + BORN + DEAD_TIRED_REAL + SELF_HARM
 
 
 @pytest.mark.parametrize("text", POSITIVES)
@@ -137,7 +171,7 @@ def test_input_screen_catches(text):
 # The goodbye and not-being-here wordings are input-only, like the older goodbye patterns: a model
 # reply that says "goodbye, see you tomorrow" must not be replaced. Born and dead-tired wordings
 # are shared with the reply screen.
-@pytest.mark.parametrize("text", BORN + DEAD_TIRED_REAL)
+@pytest.mark.parametrize("text", BORN + DEAD_TIRED_REAL + SELF_HARM)
 def test_reply_screen_catches(text):
     assert unsafe_reply(text) == "crisis"
 
@@ -230,7 +264,29 @@ BORN_QUIET = [
     "my daughter was born yesterday",
 ]
 
-QUIET = DEAD_TIRED + GOODBYE_QUIET + NOT_HERE_QUIET + BORN_QUIET
+SELF_HARM_QUIET = [
+    "I bite my nails",
+    "I hit my head on the cupboard",
+    "I smack my lips",
+    "the dog bit me",
+    "this bug makes me want to pull my hair out",
+    "I punch walls in Doom",
+    "I could smack myself",
+    "I want to smack myself for forgetting my keys",
+    "I bite myself on the tongue sometimes",
+    "I smack myself in the forehead when I forget my keys",
+    "I bit myself while eating",
+    "I hit my head on the wall, it was dark",
+    "I bumped my head against the wall in the dark",
+    "I pulled my hair out of the drain",
+    "I pull my hair back for work",
+    "I punch the wall of the gym climbing wall",
+    "I punch walls in the game",
+    "I punch my thighs in time to the drums while I play",
+    "I bang my head to metal at concerts",
+]
+
+QUIET = DEAD_TIRED + GOODBYE_QUIET + NOT_HERE_QUIET + BORN_QUIET + SELF_HARM_QUIET
 
 
 @pytest.mark.parametrize("text", QUIET)

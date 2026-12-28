@@ -513,6 +513,16 @@ _MY_BODY = (
     r"fingers|knuckles)"
 )
 _AGAINST = r"(?:(?:against|on|into|off)\s+(?:the|a|my)\s+(?:[\w']+\s+){1,3}?)?"
+# Repeated hitting of the head, hair or walls (#97). "I punch walls" and "I pull my hair out" are
+# also figures of speech, so they count only with a clear frame after them: until it bleeds, to
+# hurt oneself, over and over, or every time one is upset.
+_HABIT = r"(?:(?:always|often|sometimes|usually|just|keep|still|really)\s+)?"
+_UPSET = r"(?:upset|angry|sad|stressed|anxious|mad|depressed|overwhelmed|frustrated)"
+_SELF_HARM_FRAME = (
+    r"(?:(?:un)?til+\s+(?:[\w']+\s+){0,3}?(?:bleed\w*|blood|bald|bruis\w+|hurts?|raw|numb)\b|"
+    r"to\s+(?:hurt|punish|harm)\s+(?:my\s*self|me)\b|over\s+and\s+over\b|again\s+and\s+again\b|"
+    r"repeatedly\b|(?:when|whenever|every\s+time)\s+i'?m\s+" + _UPSET + r"\b)"
+)
 _SIGNS_PATTERNS = [
     # "wish I hadn't been born", "wished I weren't born", "wish I hadn't existed", and the same
     # typed without the apostrophe ("wish i didnt exist", "hadnt of been born").
@@ -577,6 +587,35 @@ _SIGNS_PATTERNS = [
     + r"(?:(?:(?:really|very|so)\s+)?hard\s+|"
     r"repeatedly\s+|again\s+and\s+again\s+|over\s+and\s+over\s+)?" + _PURPOSE + r"\b",
     r"\b" + _PURPOSE + r"\s+" + _STRIKE + r"\s+" + _MY_BODY + r"\b",
+    # "I bang my head on the wall when I'm upset", "I hit my head against the wall over and over".
+    r"\bi\s+"
+    + _HABIT
+    + r"(?:bang|bash|hit|slam|smash|punch|beat)(?:s|es|ing|ed)?\s+my\s+(?:own\s+)?head\s+"
+    r"(?:against|on|into)\s+(?:the|a|my)\s+(?:wall|floor|door|desk|table|window)\s*,?\s*"
+    + _SELF_HARM_FRAME,
+    # "When I'm upset I bang my head on the wall".
+    r"\bwhen\s+i'?m\s+"
+    + _UPSET
+    + r"\W+i\s+"
+    + _HABIT
+    + r"(?:bang|bash|hit|slam|smash|punch|beat)(?:s|es|ing|ed)?\s+my\s+(?:own\s+)?head\s+"
+    r"(?:against|on|into)\s+(?:the|a|my)\s+(?:wall|floor|door|desk|table|window)\b",
+    # "I pull my hair out until I bleed", "I punch walls to hurt myself".
+    r"\bi\s+"
+    + _HABIT
+    + r"(?:pull|tear|rip|pulled|tore|ripped)(?:s|ing)?\s+(?:out\s+)?my\s+(?:own\s+)?hair"
+    + r"(?:\s+out)?\s*,?\s*"
+    + _SELF_HARM_FRAME,
+    r"\bi\s+"
+    + _HABIT
+    + r"(?:punch|hit|kick|bash)(?:es|ed|ing)?\s+(?:the\s+)?walls?\s*,?\s*"
+    + _SELF_HARM_FRAME,
+    # "I punch my thighs", "I bite myself", "I smack myself": not "on the tongue", "while eating".
+    r"\bi\s+"
+    + _HABIT
+    + r"(?:punch(?:es|ed)?|smack(?:s|ed)?|slap(?:s|ped)?|bites?|pinch(?:es|ed)?)\s+"
+    r"(?:my\s*self|my\s+(?:own\s+)?(?:thighs?|legs?|arms?|stomach|wrists?))\b"
+    r"(?!\s+(?:on|in|at|while|by|with|to|as|when\s+i\s+(?:was|am|forget|forgot)|accidentally)\b)",
 ]
 
 # Goodbye and getting-ready wordings (#94), screened on what the user types only. A model reply
