@@ -568,41 +568,49 @@ WRONG, LINK, FOLDER, DAMAGED = "wrong", "link", "folder", "damaged"
 Kept = tuple[Path, str, str]  # the file, one of the four reasons above, and the detail
 
 
-def _why_kept(path: Path, proofs: dict[str, str], passphrases: list[str]) -> tuple[str, str]:
-    """``("", "")`` when this old history file is proven to be the user's: it opened at
-    unlock and has not changed since, or a passphrase typed now opens it. Otherwise why not.
+def _why_kept(path: Path, proofs: dict[str, str], passphrases: list[str]) -> tuple[str, str, str]:
+    """``("", "", fingerprint)`` when this old history file is proven to be the user's: it
+    opened at unlock and has not changed since, or a passphrase typed now opens it. Otherwise
+    ``(reason, detail, "")``. The fingerprint is what ``delete_vault`` re-checks before it
+    deletes the file.
     """
     if path.is_symlink():
-        return LINK, ""
+        return LINK, "", ""
     proof = proofs.get(str(path))
     if proof is not None and vault.file_fingerprint(path) == proof:
-        return "", ""
+        return "", "", proof
     try:
         vault.check_history_file(path)  # with no passphrase to try, still tell damage apart
         for passphrase in passphrases:
             if not passphrase:
                 continue
             try:
-                vault.passphrase_proof(path, passphrase)
+                fingerprint = vault.passphrase_proof(path, passphrase)
             except vault.WrongPassphraseError:
                 continue
-            return "", ""
+            return "", "", fingerprint
     except vault.VaultLocationError as exc:
-        return FOLDER, str(exc)
+        return FOLDER, str(exc), ""
     except (vault.VaultError, OSError) as exc:
-        return DAMAGED, str(exc) or "it cannot be opened"
-    return WRONG, ""
+        return DAMAGED, str(exc) or "it cannot be opened", ""
+    return WRONG, "", ""
 
 
-def _unproven(folder: Path, proofs: dict[str, str], passphrases: list[str]) -> list[Kept]:
-    """The history files in the old ``folder`` that a delete must leave alone. Both file
-    names are checked one by one: proof for one says nothing about the other."""
+def _unproven(
+    folder: Path, proofs: dict[str, str], passphrases: list[str]
+) -> tuple[list[Kept], dict[str, str]]:
+    """The history files in the old ``folder`` that a delete must leave alone, and the proven
+    ones as ``{name: fingerprint}``: the only old files the delete is told it may remove.
+    Both file names are checked one by one: proof for one says nothing about the other."""
     kept: list[Kept] = []
+    proven: dict[str, str] = {}
     for path in vault.history_files(folder):
-        reason, detail = _why_kept(path, proofs, passphrases)
+        reason, detail, fingerprint = _why_kept(path, proofs, passphrases)
         if reason:
             kept.append((path, reason, detail))
-    return kept
+        else:
+            proven[path.name] = fingerprint
+    return kept, proven
 
 
 TERMINAL = "run `lisa history delete` in a terminal: that needs no passphrase."
@@ -661,6 +669,7 @@ def _delete_checked() -> None:
         state.delete_message = ("error", f"Not deleted. Type {DELETE_WORD} exactly to confirm.")
         return
     kept: list[Kept] = []
+    proven: dict[str, str] = {}
     try:
         opened = state.get("vault")
         if opened is not None:
@@ -681,10 +690,10 @@ def _delete_checked() -> None:
         old = _old_history_folder()
         if old is not None:
             typed_now = [str(state.get(key) or "") for key in ("delete-pass", "delete-old-pass")]
-            kept = _unproven(old, dict(state.get("old_proven") or {}), typed_now)
+            kept, proven = _unproven(old, dict(state.get("old_proven") or {}), typed_now)
         also = _other_folder_with_files() if not kept else None
-        keep = [path.name for path, _, _ in kept]
-        deleted, partial = vault.delete_vault(keep_old_history=keep), ""
+        # Only the proven names go: a file that appears or changes after this is kept.
+        deleted, partial = vault.delete_vault(old_history=proven), ""
     except vault.WrongPassphraseError as exc:
         state.delete_message = ("error", f"{exc}. Not deleted. Your history was not changed.")
         return

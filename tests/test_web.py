@@ -2,6 +2,7 @@
 
 import inspect
 import os
+from pathlib import Path
 
 import pytest
 
@@ -858,6 +859,53 @@ def test_each_old_history_file_needs_its_own_proof(same, fast_kdf, tmp_path, mon
     assert any(("Lisa now uses it" in t) == uses for t in texts)
     # the delete itself forgets the proof, also when a history is still there to show
     assert _locked_and_forgotten(at)
+
+
+@pytest.mark.parametrize("swapped", ["history.lisa", "history.mcv"])
+def test_with_both_old_files_proven_only_the_unchanged_one_goes(
+    swapped, fast_kdf, tmp_path, monkeypatch
+):
+    """Proofs are kept per file: swapping one of two proven files must not spare or doom
+    the other."""
+    _default_location(tmp_path, monkeypatch)
+    make_history(fast_kdf, tmp_path / "lisa")
+    old = tmp_path / "moodcheck"
+    for _ in range(2):  # two files, one passphrase, different bytes
+        vault.Vault.create(PASSPHRASE, old, fast_kdf).add(MEASURES["phq9"].score([1] * 9, 0))
+        if not (old / "held").exists():
+            (old / "history.lisa").rename(old / "held")
+    (old / "held").rename(old / "history.mcv")
+    at = start("History")
+    unlock(at)
+    assert sorted(Path(k).name for k in at.session_state["old_proven"]) == [
+        "history.lisa",
+        "history.mcv",
+    ]
+    (old / swapped).write_bytes(b"another history, swapped in after unlock")
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    assert not at.exception
+    assert (old / swapped).read_bytes() == b"another history, swapped in after unlock"
+    other = ({"history.lisa", "history.mcv"} - {swapped}).pop()
+    assert not (old / other).exists()
+
+
+def test_an_old_history_file_that_appears_after_unlock_is_not_deleted(
+    fast_kdf, tmp_path, monkeypatch
+):
+    _default_location(tmp_path, monkeypatch)
+    make_history(fast_kdf, tmp_path / "lisa")
+    old = tmp_path / "moodcheck"
+    vault.Vault.create(PASSPHRASE, old, fast_kdf).add(MEASURES["phq9"].score([1] * 9, 0))
+    (old / "history.lisa").rename(old / "history.mcv")
+    at = start("History")
+    unlock(at)
+    (old / "history.lisa").write_bytes(b"appeared after the unlock-time proof")
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    assert not at.exception
+    assert not (old / "history.mcv").exists()
+    assert (old / "history.lisa").read_bytes() == b"appeared after the unlock-time proof"
 
 
 def test_both_old_history_files_go_when_each_passphrase_is_given(fast_kdf, tmp_path, monkeypatch):

@@ -544,26 +544,131 @@ def test_cli_prints_no_delete_note_when_the_live_history_is_still_there(both_fol
     assert code == 1 and vault.DELETE_NOTE not in out
 
 
-def test_old_history_is_kept_when_told_to_but_temp_and_lock_files_go(both_folders):
+def _proven(*names):
+    """The ``old_history`` argument for files as they are now: ``{name: fingerprint}``."""
+    old = Path(vault.other_default_dir() or "")
+    return {n: vault.file_fingerprint(old / n) for n in names}
+
+
+def test_old_history_not_proven_is_kept_but_temp_and_lock_files_go(both_folders):
     old = both_folders / "moodcheck"
     (old / ".history.mcv.abc.tmp").write_bytes(b"z")
     (old / vault.LOCK_NAME).write_bytes(b"")
-    assert vault.delete_vault(keep_old_history=["history.mcv"]) is True
+    assert vault.delete_vault(old_history={}) is True
     assert not (both_folders / "lisa" / "history.lisa").exists()
     assert sorted(p.name for p in old.iterdir()) == ["history.mcv"]
 
 
-@pytest.mark.parametrize("keep", ["history.lisa", "history.mcv"])
-def test_only_the_named_old_history_file_is_kept(both_folders, keep):
+def test_an_empty_proven_list_deletes_no_old_history_file(both_folders):
     old = both_folders / "moodcheck"
     (old / "history.lisa").write_bytes(b"second")
-    assert vault.delete_vault(keep_old_history=[keep]) is True
-    assert sorted(p.name for p in old.iterdir()) == [keep]
-    assert not (both_folders / "lisa" / "history.lisa").exists()
+    vault.delete_vault(old_history={})
+    assert sorted(p.name for p in old.iterdir()) == ["history.lisa", "history.mcv"]
 
 
-def test_keeping_never_applies_to_the_folder_in_use(both_folders):
-    assert vault.delete_vault(keep_old_history=["history.lisa", "history.mcv"]) is True
+@pytest.mark.parametrize("proven", ["history.lisa", "history.mcv"])
+def test_only_the_proven_old_history_file_is_deleted(both_folders, proven):
+    old = both_folders / "moodcheck"
+    (old / "history.lisa").write_bytes(b"second")
+    assert vault.delete_vault(old_history=_proven(proven)) is True
+    other = ({"history.lisa", "history.mcv"} - {proven}).pop()
+    assert sorted(p.name for p in old.iterdir()) == [other]
+
+
+def test_a_file_that_is_not_on_the_proven_list_is_not_deleted(both_folders):
+    old = both_folders / "moodcheck"
+    (old / "history.lisa").write_bytes(b"appeared after the proof")
+    proof = _proven("history.mcv")
+    assert vault.delete_vault(old_history=proof) is True
+    assert [p.name for p in old.iterdir()] == ["history.lisa"]
+    assert (old / "history.lisa").read_bytes() == b"appeared after the proof"
+
+
+def test_a_file_swapped_after_the_proof_is_not_deleted(both_folders):
+    old = both_folders / "moodcheck"
+    proof = _proven("history.mcv")
+    (old / "history.mcv").write_bytes(b"someone else's history")
+    vault.delete_vault(old_history=proof)
+    assert (old / "history.mcv").read_bytes() == b"someone else's history"
+
+
+def test_a_file_swapped_while_the_delete_runs_is_not_deleted(both_folders, monkeypatch):
+    """The fingerprint is checked again once the folder is locked, right before the wipe."""
+    old = both_folders / "moodcheck"
+    proof = _proven("history.mcv")
+    real = vault._locked
+
+    def swap_after_the_first_check(directory):
+        if directory == old:
+            (old / "history.mcv").write_bytes(b"swapped in")
+        return real(directory)
+
+    monkeypatch.setattr(vault, "_locked", swap_after_the_first_check)
+    vault.delete_vault(old_history=proof)
+    assert (old / "history.mcv").read_bytes() == b"swapped in"
+
+
+def test_a_replaced_file_that_cannot_be_read_is_not_proven(both_folders, monkeypatch):
+    old = both_folders / "moodcheck"
+    proof = _proven("history.mcv")
+    monkeypatch.setattr(vault, "file_fingerprint", lambda path: None)
+    vault.delete_vault(old_history=proof)
+    assert (old / "history.mcv").exists()
+
+
+def test_a_replacement_over_the_size_limit_is_not_proven(both_folders, monkeypatch):
+    old = both_folders / "moodcheck"
+    proof = _proven("history.mcv")
+    (old / "history.mcv").write_bytes(b"x" * 64)
+    monkeypatch.setattr(vault, "MAX_FILE_BYTES", 8, raising=False)
+    vault.delete_vault(old_history=proof)
+    assert (old / "history.mcv").exists()
+
+
+def test_a_path_traversal_name_deletes_nothing_outside_the_old_folder(both_folders):
+    outside = both_folders / "precious.txt"
+    outside.write_bytes(b"keep me")
+    old = both_folders / "moodcheck"
+    fp = vault.file_fingerprint(old / "history.mcv")
+    traversal = {"../precious.txt": "0" * 64, "../lisa/history.lisa": fp, "/etc/passwd": fp}
+    vault.delete_vault(old_history=traversal)
+    assert outside.read_bytes() == b"keep me"
+    assert (old / "history.mcv").exists()  # not named, so not deleted
+
+
+@symlinks
+def test_a_linked_old_history_is_never_followed_or_deleted(both_folders):
+    old = both_folders / "moodcheck"
+    target = both_folders / "target.bin"
+    target.write_bytes(b"not lisa's")
+    (old / "history.lisa").symlink_to(target)
+    fp = vault.file_fingerprint(old / "history.mcv")
+    assert vault.delete_vault(old_history={"history.mcv": fp, "history.lisa": fp}) is True
+    assert target.read_bytes() == b"not lisa's"
+    assert (old / "history.lisa").is_symlink()  # named in the list, still never touched
+    assert not (old / "history.mcv").exists()
+
+
+@symlinks
+def test_a_file_swapped_for_a_link_after_the_proof_is_not_deleted(both_folders):
+    old = both_folders / "moodcheck"
+    proof = _proven("history.mcv")
+    target = both_folders / "target.bin"
+    target.write_bytes(b"not lisa's")
+    (old / "history.mcv").unlink()
+    (old / "history.mcv").symlink_to(target)
+    vault.delete_vault(old_history=proof)
+    assert target.read_bytes() == b"not lisa's"
+    assert (old / "history.mcv").is_symlink()
+
+
+def test_with_no_list_given_both_folders_are_emptied_as_before(both_folders):
+    assert vault.delete_vault() is True
+    assert not (both_folders / "moodcheck" / "history.mcv").exists()
+
+
+def test_a_proven_list_never_applies_to_the_folder_in_use(both_folders):
+    assert vault.delete_vault(old_history={}) is True
     assert not (both_folders / "lisa" / "history.lisa").exists()
     assert (both_folders / "moodcheck" / "history.mcv").exists()
 

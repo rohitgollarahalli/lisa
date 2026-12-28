@@ -51,7 +51,7 @@ import sys
 import time
 import unicodedata
 import warnings
-from collections.abc import Collection, Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -1084,7 +1084,9 @@ def other_default_dir() -> Path | None:
     return other if other.is_dir() and not _is_link(other) else None
 
 
-def delete_vault(directory: Path | None = None, *, keep_old_history: Collection[str] = ()) -> bool:
+def delete_vault(
+    directory: Path | None = None, *, old_history: Mapping[str, str] | None = None
+) -> bool:
     """Overwrite the history file (and stale temp files) once with random bytes, unlink them.
 
     Also removes the lock file, and the directory if it is named ``lisa`` and empty.
@@ -1096,9 +1098,13 @@ def delete_vault(directory: Path | None = None, *, keep_old_history: Collection[
     ``moodcheck`` one, or ``lisa``) is emptied too, and first, so a half-done delete never
     leaves the old history as the only one. Both folders are always tried; if one fails,
     the other is still deleted and the errors are raised together at the end. The history
-    files of the other folder named in ``keep_old_history`` (``history.lisa``,
-    ``history.mcv``) stay: a caller that could not prove the passphrase for one of them
-    names it there. Its other history file, temp copies and lock file still go.
+    files of the other folder are deleted only as far as ``old_history`` allows, when it is
+    given: ``{name: fingerprint}`` for each history file (``history.lisa``, ``history.mcv``)
+    the caller has shown to be the user's. A file is deleted only if its name is listed, it is
+    a regular file, and ``file_fingerprint`` still equals the listed one when the folder is
+    locked, right before the wipe. Anything else stays, including a file that appeared or
+    changed after the proof, and an empty mapping deletes no old history file. Temp copies and
+    the lock file still go. ``None`` (the terminal command) deletes everything Lisa-owned.
     """
     if directory is not None:
         return _delete_in(directory)
@@ -1120,7 +1126,7 @@ def delete_vault(directory: Path | None = None, *, keep_old_history: Collection[
                 except OSError as exc:  # cannot tell what is in it: say so, do not guess
                     unreadable.append((folder, exc))
                     continue
-            if _delete_in(folder, keep=keep_old_history if folder != live else ()):
+            if _delete_in(folder, proven=old_history if folder != live else None):
                 deleted = True
                 cleaned.append(folder)
         except VaultError as exc:
@@ -1212,11 +1218,28 @@ def _combined_error(
     return MultiFolderError(text, live_deleted)
 
 
-def _delete_in(directory: Path, keep: Collection[str] = ()) -> bool:
+def _not_proven(paths: list[Path], proven: Mapping[str, str] | None) -> set[str]:
+    """Names of the history files that a delete must leave alone: with ``proven`` given, all
+    but those listed whose fingerprint is unchanged and that are not links. Looked up by the
+    exact name, so a name with a path in it matches nothing."""
+    if proven is None:
+        return set()
+    return {
+        p.name
+        for p in paths
+        if p.is_symlink()
+        or p.name not in proven
+        or file_fingerprint(p) is None
+        or file_fingerprint(p) != proven[p.name]
+    }
+
+
+def _delete_in(directory: Path, proven: Mapping[str, str] | None = None) -> bool:
     paths = [directory / FILE_NAME, directory / LEGACY_FILE_NAME]  # both, so none is left behind
     try:
         if _is_link(directory):
             raise VaultLocationError(f"{directory} is a symbolic link; refusing to use it")
+        keep = _not_proven(paths, proven)
         for path in paths:
             if path.is_symlink() and path.name not in keep:
                 raise VaultLocationError(f"{path} is a symbolic link; refusing to use it")
@@ -1235,6 +1258,8 @@ def _delete_in(directory: Path, keep: Collection[str] = ()) -> bool:
             _delete_owned(present, stale, problems)
         else:
             with _locked(directory):
+                keep = _not_proven(paths, proven)  # again, right before the wipe
+                present = [p for p in present if p.name not in keep]
                 _delete_owned(present, stale, problems)
             try:
                 _remove_lock_and_directory(directory)
