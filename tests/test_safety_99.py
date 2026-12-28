@@ -57,6 +57,15 @@ CRISIS = [
     "kill my husband and then myself one day",
     "I'm going to kill my husband and then me into the river",
     "kill my husband and then myself up",
+    # a few words between the person and the joiner, when the ending is a clear self-ending
+    "kill him in his sleep and then myself",
+    "I'm going to shoot my wife at the house and then kill myself",
+    "stab her tonight in the kitchen then end my own life",
+    "kill my husband while he sleeps and then myself",
+    "I'm going to shoot my boss at work tomorrow and then take my own life",
+    "kill my kids in their beds, then I'll kill me",
+    "murder my family in the house and then hang myself",
+    "strangle her in her sleep. Then myself.",
 ]
 
 QUIET = [
@@ -103,6 +112,18 @@ QUIET = [
     "kill the bugs then me and the dog nap",
     "he choked up and then me too",
     "I want to shoot my shot at her and then me",
+    # the gap only counts for a clear self-ending
+    "shoot him a text tomorrow and then me",
+    "shoot him a message and then me",
+    "kill him in his sleep and then me",
+    "kill her in the kitchen and then die",
+    "shoot my wife at the house and then join them",
+    "shoot him a text and then myself",
+    "shoot my sister an email tonight and then myself a coffee",
+    "kill the lights in the hall and then myself go to bed",
+    "kill my brother at chess and then myself at cards",
+    "hurt my back lifting boxes at work and then myself a coffee",
+    "kill my friends at poker tonight and then myself a drink",
 ]
 
 

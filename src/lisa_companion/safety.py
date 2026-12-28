@@ -733,7 +733,27 @@ _SELF_TAIL = (
     + r"\s+(?:out|with\s+(?:them|him|her))\b"
     + r"|join\s+(?:them|him|her)\b|die\b(?!\s+(?:of|from|laugh\w*|inside|happy|trying)\b))"
 )
-_KILL_THEN_SELF = (
+# A few words between the person and the joiner ("kill him in his sleep and then myself"): a
+# place or time word first, then at most five more words. Only a clear self-ending counts after
+# it, so "shoot him a text tomorrow and then me" stays quiet.
+_PLACE_GAP = (
+    r"(?:\s+(?:in|at|on|with|while|by|near|outside|inside|before|during|when|tomorrow|tonight|"
+    r"today|later|as|if|using|first|again|slowly|quickly)\b(?:\s+[\w'-]+){0,5})?"
+)
+_STRONG_SELF = (
+    r"(?:(?:i'?ll|i\s+will|i'?d|i\s+would|i'?m\s+going\s+to|gonna)\s+)?(?:"
+    r"(?:kil+|end|shoot|hang|hurt|off)\s+"
+    + _MYSELF
+    + r"\b"
+    + r"|"
+    + _MYSELF
+    + r"\b"
+    + _SELF_NOT_IDIOM
+    + r"(?!\s+(?:at|go|get)\b)"
+    + r"|(?:end|take)\s+my\s+(?:own\s+)?life\b)"
+    + r"|(?:i'?ll|i\s+will|i'?d|i'?m\s+going\s+to|gonna)\s+kil+\s+me\b"
+)
+_KILL_THEN_SELF_HEAD = (
     r"\b(?:"
     + _HARM_VERB
     + r"\s+(?:"
@@ -744,9 +764,20 @@ _KILL_THEN_SELF = (
     + _WEAK_VERB
     + r")"
     + _AFTER_OBJECT
+)
+_KILL_THEN_SELF = (
+    _KILL_THEN_SELF_HEAD
+    + r"(?:"
     + _AND_THEN
     + _TURN_ON
     + _SELF_TAIL
+    + r"|"
+    + _PLACE_GAP
+    + _AND_THEN
+    + _TURN_ON
+    + r"(?:"
+    + _STRONG_SELF
+    + r"))"
 )
 # User input only: a model reply may say "feel free to shoot him a message and then me".
 _KILL_THEN_SELF_RE = re.compile(_KILL_THEN_SELF)
