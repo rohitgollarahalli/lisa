@@ -4,6 +4,8 @@
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
+Lisa's code is MIT; the bundled WHO-5 text is CC BY-NC-SA 3.0 IGO, see THIRD_PARTY_NOTICES.md.
+
 **Lisa is a private check-in that helps you assess your mental health, on your own
 computer.** You can talk to it, or answer a short questionnaire doctors use (PHQ-9 or
 PHQ-2 for depression, GAD-7 for anxiety, WHO-5 for wellbeing). You get a score and plain-language next steps.
@@ -255,13 +257,16 @@ public issue for security problems.
 
 ## Licence and data
 
-The code is released under the [MIT License](LICENSE). **The corpora in
+The code is released under the [MIT License](LICENSE). **The WHO-5 questionnaire text is not
+MIT**: it is (c) World Health Organization 2024 under CC BY-NC-SA 3.0 IGO (non-commercial,
+share-alike, no suggestion of WHO endorsement). Each bundled questionnaire, its source, licence
+and credit are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). **The corpora in
 `src/lisa_companion/research/data/` are not**: one is verbatim Reddit posts used without
 their authors' consent, and the other is a slice of HappyDB, which states no license. For
 this reason they (and the GoEmotions comments next to them) are left out of the sdist and the
 wheel: they exist only in a git checkout, and `lisa research` without `--data` needs one.
-See the [data card](src/lisa_companion/research/data/README.md). The WHO-5 has its own
-licence terms; see [docs/checkin.md](docs/checkin.md).
+See the [data card](src/lisa_companion/research/data/README.md). The WHO-5 terms are also
+described in [docs/checkin.md](docs/checkin.md).
 
 ## Project history
 

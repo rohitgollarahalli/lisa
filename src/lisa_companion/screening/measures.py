@@ -9,15 +9,14 @@ Kroenke, Spitzer & Williams 2001 (PHQ-9, https://pmc.ncbi.nlm.nih.gov/articles/P
 and Spitzer, Kroenke, Williams & Loewe 2006 (GAD-7). A change to any wording is a change
 to a validated instrument: ``tests/test_screening.py`` pins it on purpose.
 
-WHO-5 Well-Being Index (checked 2026-12-05). Items, the 0-5 response scale and the scoring
-(raw score 0-25, times 4 for a 0-100 percentage) are from the WHO Regional Office for Europe
-form as reproduced at
-https://m3ewb-research.media.uconn.edu/wp-content/uploads/sites/3234/2024/01/who5WellbeingIndex.pdf
-(instruction: "regarding how you felt in the last two weeks"; labels "At no time" to "All of
-the time"; cites WHO Regional Office for Europe, "Use of Well-Being Measures in Primary Health
-Care - The DepCare Project", 1998, and Bech P, QoL Newsletter 2004;32:15-16). The 1998 form
-prints item 1 as "cheerful in good spirits"; the review below prints "cheerful and in good
-spirits", which is used here. The cut-offs are from Topp CW, Ostergaard SD, Sondergaard S,
+WHO-5 Well-Being Index (checked 2026-12-05 and 2026-12-28). The instruction line, the five
+items, the six answer labels and the scoring (raw score 0-25, times 4 for a 0-100 percentage)
+are the WHO's own 2024 document (see the licence paragraph below), word for word. What
+differs is the presentation: the WHO form lists the scale 5 to 0 in a grid and has a worked
+example line; Lisa lists the answers 0 to 5 in the terminal and shows only the labels in the
+web app. (The older sources are the 1998 Regional Office form, "Use of Well-Being Measures in
+Primary Health Care - The DepCare Project", and Bech P, QoL Newsletter 2004;32:15-16.)
+The cut-offs are from Topp CW, Ostergaard SD, Sondergaard S,
 Bech P. Psychother Psychosom 2015;84(3):167-176, doi:10.1159/000376585
 (https://karger.com/pps/article/84/3/167/282903/): a percentage score of 50 or below is
 recommended when screening for depression, and 28 or below is the level of well-being found
@@ -130,6 +129,11 @@ PHQ2 = Questionnaire(
     follow_up=("phq9", PHQ2_CUTPOINT),
 )
 
+# LICENCE: the WHO-5 wording below (stem, items, answer labels) is (c) World Health Organization
+# 2024, CC BY-NC-SA 3.0 IGO: non-commercial, share-alike, credit required, no WHO endorsement or
+# logo. It is NOT covered by this project's MIT licence. See THIRD_PARTY_NOTICES.md. Keep
+# WHO5_NOTICE and ``credit`` shown with it: before the first item (CLI and web question page)
+# and again on the results screen.
 WHO5_NOTICE = (
     "Licensed CC BY-NC-SA 3.0 IGO (non-commercial; see "
     "https://creativecommons.org/licenses/by-nc-sa/3.0/igo). "
@@ -137,12 +141,20 @@ WHO5_NOTICE = (
     "who-5_english-original4da539d6ed4b49389e3afe47cda2326a.pdf. "
     "WHO does not endorse Lisa."
 )
+WHO5_CREDIT = (
+    "World Health Organization. The World Health Organization-Five Well-Being Index (WHO-5). "
+    "Geneva: World Health Organization; 2024. License: CC-BY-NC-SA 3.0 IGO. "
+    "(c) World Health Organization 2024. " + WHO5_NOTICE
+)
 WHO5_CUTOFF_RAW = 12  # 48 percent; 13 is 52, so "50 or below" is raw 12 or below
 WHO5_DEPRESSION_RANGE_RAW = 7  # 28 percent; 8 is 32
 WHO5 = Questionnaire(
     id="who5",
     name="WHO-5",
-    stem="Please respond to each item regarding how you felt in the last two weeks.",
+    stem=(
+        "Please indicate for each of the five statements which is closest to how you have been "
+        "feeling over the last two weeks. Notice that higher numbers mean better well-being."
+    ),
     items=(
         "I have felt cheerful and in good spirits",
         "I have felt calm and relaxed",
@@ -163,12 +175,12 @@ WHO5 = Questionnaire(
         Band(WHO5_DEPRESSION_RANGE_RAW + 1, WHO5_CUTOFF_RAW, "Low wellbeing"),
         Band(WHO5_CUTOFF_RAW + 1, 25, "Above the low-wellbeing cut-off"),
     ),
-    citation="WHO-5 Well-Being Index, WHO Regional Office for Europe 1998 (Bech P, QoL "
-    "Newsletter 2004;32:15-16); cut-offs from Topp CW et al. Psychother Psychosom "
-    "2015;84:167-176. https://karger.com/pps/article/84/3/167/282903/",
+    citation="World Health Organization. The World Health Organization-Five Well-Being Index "
+    "(WHO-5). Geneva: WHO; 2024 (WHO/UCN/MSD/MHE/2024.1), CC BY-NC-SA 3.0 IGO; cut-offs from "
+    "Topp CW et al. Psychother Psychosom 2015;84:167-176. "
+    "https://karger.com/pps/article/84/3/167/282903/",
     notice=WHO5_NOTICE,
-    credit="The World Health Organization-Five Well-Being Index (WHO-5), WHO/UCN/MSD/MHE/2024.1, "
-    "(c) World Health Organization 2024. " + WHO5_NOTICE,
+    credit=WHO5_CREDIT,
     follow_up=("phq9", WHO5_CUTOFF_RAW),
     follow_up_when_low=True,
     percent_multiplier=4,

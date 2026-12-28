@@ -77,6 +77,10 @@ class Section:
         return " → ".join(_score_short(r) for r in self.rows)
 
 
+def _has_who5(report: Report) -> bool:
+    return any(s.measure_id == "who5" for s in report.sections)
+
+
 def _score_short(row: Row) -> str:
     return f"{row.total} ({row.percent}%)" if row.percent is not None else str(row.total)
 
@@ -89,6 +93,12 @@ def _score(row: Row) -> str:
 WHO5_NOTE = (
     "WHO-5: higher = better wellbeing (0 is the lowest, 100 the highest). This is the opposite "
     "of the PHQ-9 and GAD-7, where a higher score means more symptoms."
+)
+
+
+WHO5_CITATION = (
+    "WHO-5 source: World Health Organization. The World Health Organization-Five Well-Being "
+    "Index (WHO-5). Geneva: World Health Organization; 2024. License: CC-BY-NC-SA 3.0 IGO."
 )
 
 
@@ -296,6 +306,7 @@ def render_markdown(report: Report) -> str:
         "shows how good wellbeing felt. A score cannot say why, or what to do. "
         "Lisa is a program, not a clinician.",
         "",
+        *([WHO5_CITATION, ""] if _has_who5(report) else []),
     ]
     return "\n".join(out)
 
@@ -364,8 +375,11 @@ def render_html(report: Report) -> str:
         "<p>The PHQ-9, GAD-7 and PHQ-2 are screening questionnaires about the last two weeks. "
         "A PHQ-9, GAD-7 or PHQ-2 score shows how many symptoms were reported; a WHO-5 score "
         "shows how good wellbeing felt. A score cannot say why, or what to do. "
-        "Lisa is a program, not a clinician.</p></body></html>"
+        "Lisa is a program, not a clinician.</p>"
     )
+    if _has_who5(report):
+        out.append(f"<p>{_h(WHO5_CITATION)}</p>")
+    out.append("</body></html>")
     return "\n".join(out) + "\n"
 
 

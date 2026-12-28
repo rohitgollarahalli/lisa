@@ -625,3 +625,31 @@ def test_long_text_at_an_answer_prompt_is_screened_in_full():
     result, out, _ = _run([quiet, "q"])
     assert crisis_message(None, closing=ITEM_CLOSING) not in out
     assert "Please type one of" in out
+
+
+def _before_first_item(out, item):
+    return out.split(item)[0]
+
+
+def test_cli_shows_the_credit_before_the_first_item_who5_and_phq9():
+    who5, out, _ = _run(["5"] * 5, measure="who5")
+    head = _before_first_item(out, "1. I have felt cheerful and in good spirits")
+    assert "Geneva: World Health Organization; 2024" in head
+    assert "CC BY-NC-SA 3.0 IGO" in head and "WHO does not endorse Lisa" in head
+    assert "Notice that higher numbers mean better well-being." in head
+    assert out.count("Geneva: World Health Organization; 2024") == 2  # also on the results screen
+    _, out, _ = _run(["0"] * 9 + ["0"], measure="phq9")
+    head = _before_first_item(out, "\n1. ")
+    assert "Pfizer" in head and "No permission required" in head
+    assert "Pfizer" in out.split("PHQ-9 result")[1]
+
+
+def test_cli_shows_the_credit_before_the_first_item_gad7_and_phq2():
+    _, out, _ = _run(["0"] * 7 + ["0"], measure="gad7")
+    head = _before_first_item(out, "\n1. ")
+    assert "Pfizer" in head and "No permission required" in head
+    assert "Pfizer" in out.split("GAD-7 result")[1]
+    _, out, _ = _run(["0"] * 2, measure="phq2")
+    head = _before_first_item(out, "\n1. ")
+    assert "Pfizer" in head and "No permission required" in head
+    assert "Pfizer" in out.split("PHQ-2 result")[1]

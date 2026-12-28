@@ -1770,3 +1770,37 @@ def test_web_partial_delete_counts_as_deleted_with_a_warning(
     assert "lisa remind --off" in text
     assert "vault" not in at.session_state
     assert not (isolated_data_dir / "history.lisa").exists()
+
+
+def _position_of_credit_and_first_item(at, credit_text, radio_key):
+    children = list(at.main)
+    credit = next(
+        i
+        for i, e in enumerate(children)
+        if e.type in ("caption", "markdown") and credit_text in unescape(str(e.value))
+    )
+    first = next(i for i, e in enumerate(children) if getattr(e, "key", None) == radio_key)
+    return credit, first
+
+
+def test_question_page_shows_the_credit_before_the_first_item():
+    at = start("Check-in")
+    at.radio(key="measure").set_value("who5").run()
+    assert "Notice that higher numbers mean better well-being." in main_text(at)
+    credit, first = _position_of_credit_and_first_item(
+        at, "Geneva: World Health Organization; 2024", "item-who5-1"
+    )
+    assert credit < first
+    at.radio(key="measure").set_value("phq9").run()
+    credit, first = _position_of_credit_and_first_item(at, "Pfizer", "item-phq9-1")
+    assert credit < first
+
+
+def test_who5_answer_labels_show_their_scores_and_others_do_not():
+    at = start("Check-in")
+    at.radio(key="measure").set_value("who5").run()
+    labels = at.radio(key="item-who5-1").options
+    assert labels[0] == "0 · At no time" and labels[-1] == "5 · All of the time"
+    assert len(labels) == 6
+    at.radio(key="measure").set_value("phq9").run()
+    assert not any(o[0].isdigit() for o in at.radio(key="item-phq9-1").options)

@@ -279,7 +279,12 @@ def _go_back() -> None:
 
 
 def _choice(
-    label: str, options: tuple[str, ...], key: str, *, horizontal: bool = True
+    label: str,
+    options: tuple[str, ...],
+    key: str,
+    *,
+    horizontal: bool = True,
+    numbered: bool = False,
 ) -> int | None:
     """A radio whose answer is also kept outside the widget. Streamlit forgets a widget's
     value when its page is not drawn; the kept copy puts it back when you return."""
@@ -291,7 +296,7 @@ def _choice(
         label,
         range(len(options)),
         index=None,  # no answer is pre-selected
-        format_func=lambda value: options[value],
+        format_func=lambda value: f"{value} · {options[value]}" if numbered else options[value],
         key=key,
         horizontal=horizontal,
     )
@@ -336,9 +341,15 @@ def checkin_page(country: str) -> None:
     q = MEASURES[str(measure)]
     st.subheader(q.name)
     st.write(q.stem)
+    st.caption(q.credit)
     answers: list[int | None] = []
     for number, item in enumerate(q.items, start=1):
-        answer = _choice(f"{number}. {item}", q.options, f"item-{q.id}-{number}")
+        answer = _choice(
+            f"{number}. {item}",
+            q.options,
+            f"item-{q.id}-{number}",
+            numbered=q.higher_is_better,  # the stem says "higher numbers mean better"
+        )
         answers.append(answer)
         if is_self_harm_answer(q, number - 1, answer):
             state.self_harm_seen = {*state.get("self_harm_seen", ()), q.id}
