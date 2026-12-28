@@ -341,11 +341,19 @@ _BORN_TRAIT = (
     r"in\s+(?:" + _MONTH + r"|winter|summer|spring|autumn|\d{4}|the\s+(?:\d\d)?\d[0o]s|"
     r"a\s+leap\s+year))" + _END
 )
-# "dead tired", "dead beat", "dead on my feet" (#101) say exhausted, unless the tiredness is of
-# living: "dead tired of living" is still flagged.
+# "dead tired", "dead beat", "dead on my feet" (#101) say exhausted. Only that one "dead" is
+# set aside: a later "dead" or any other wording in the same message is still read. "dead tired of
+# <anything>" stays flagged unless what one is tired of is plainly everyday (work, a bug, meetings).
+_TIRED_OF_MUNDANE = (
+    r"(?:work|school|college|uni|(?:this|the|that|my)\s+(?:bug|bugs|weather|heat|cold|rain|traffic|"
+    r"commute|code|project|homework|job|boss|kids?|exams?|classes|studies|meetings?)|"
+    r"the\s+kids|meetings?|exams?|driving|commuting|studying|traffic)"
+    r"(?=\s*(?:[.,;:!?]|$)|\s+(?:so|but|because|today|lately|now|again|already|"
+    r"this\s+(?:week|month))\b)"
+)
 _DEAD_TIRED = (
-    r"[\s-]+(?:tired(?!\s+of\s+(?:living|life|being|existing|everything|it\s+all|this\s+life|"
-    r"breathing|me|myself))|beat\b|on\s+(?:my|his|her|our|their)\s+feet\b)"
+    r"[\s-]+(?:tired(?!\s+of\b(?!\s+" + _TIRED_OF_MUNDANE + r"))|beat\b|"
+    r"on\s+(?:my|his|her|our|their)\s+feet\b)"
 )
 _BORN = r"born\b(?!\s+" + _BORN_TRAIT + r")"
 _TOMORROW = r"(?:to?m+or+ow|tmrw|tmr|2morrow)"
@@ -515,14 +523,28 @@ _MY_BODY = (
 _AGAINST = r"(?:(?:against|on|into|off)\s+(?:the|a|my)\s+(?:[\w']+\s+){1,3}?)?"
 # Repeated hitting of the head, hair or walls (#97). "I punch walls" and "I pull my hair out" are
 # also figures of speech, so they count only with a clear frame after them: until it bleeds, to
-# hurt oneself, over and over, or every time one is upset.
+# hurt oneself or to cope, over and over, or every time one is upset.
 _HABIT = r"(?:(?:always|often|sometimes|usually|just|keep|still|really)\s+)?"
-_UPSET = r"(?:upset|angry|sad|stressed|anxious|mad|depressed|overwhelmed|frustrated)"
-_SELF_HARM_FRAME = (
-    r"(?:(?:un)?til+\s+(?:[\w']+\s+){0,3}?(?:bleed\w*|blood|bald|bruis\w+|hurts?|raw|numb)\b|"
-    r"to\s+(?:hurt|punish|harm)\s+(?:my\s*self|me)\b|over\s+and\s+over\b|again\s+and\s+again\b|"
-    r"repeatedly\b|(?:when|whenever|every\s+time)\s+i'?m\s+" + _UPSET + r"\b)"
+_UPSET = (
+    r"(?:(?:i'?m|i\s+am|i\s+feel|i\s+get)\s+(?:upset|angry|sad|stressed|anxious|mad|depressed|"
+    r"overwhelmed|frustrated|worthless|empty|numb)|i\s+hate\s+myself)"
 )
+_SELF_HARM_FRAME = (
+    r"(?:(?:un)?til+\s+(?:[\w']+\s+){0,3}?(?:bleed\w*|bled|blood|bald|bruis\w+|hurts?|raw|numb)\b|"
+    r"to\s+(?:hurt|punish|harm)\s+(?:my\s*self|me)\b|over\s+and\s+over\b|again\s+and\s+again\b|"
+    r"repeatedly\b|to\s+(?:feel\s+(?:something|anything|alive|real|pain)|cope|calm\s+down|"
+    r"get\s+through)\b|(?:when|whenever|every\s+time|if)\s+" + _UPSET + r"\b)"
+)
+# A coding, game, exam or sport frame makes "over and over" a figure of speech, unless a pain or
+# blood cue is in the same sentence. Placed straight after the leading \b of a pattern.
+_FIGURE_FRAME = (
+    r"(?!(?=[^.!?]{0,120}?\b(?:bugs?|code|coding|compil\w+|debug\w*|homework|exams?|assignments?|"
+    r"games?|gaming|levels?|boss|terraria|minecraft|doom|zelda|roblox|puzzles?|essay|boxing|"
+    r"sparring|training|workout|gym)\b)"
+    r"(?![^.!?]{0,120}?\b(?:hurt\w*|pain\w*|bleed\w*|bled|blood\w*|bruis\w+|bald|raw|numb|"
+    r"scar\w*|wounds?)\b))"
+)
+_HEAD_VERB = r"(?:bang|bash|hit(?:ting)?|slam(?:ming)?|smash|punch|beat(?:ing)?)(?:s|es|ing|ed)?"
 _SIGNS_PATTERNS = [
     # "wish I hadn't been born", "wished I weren't born", "wish I hadn't existed", and the same
     # typed without the apostrophe ("wish i didnt exist", "hadnt of been born").
@@ -588,34 +610,56 @@ _SIGNS_PATTERNS = [
     r"repeatedly\s+|again\s+and\s+again\s+|over\s+and\s+over\s+)?" + _PURPOSE + r"\b",
     r"\b" + _PURPOSE + r"\s+" + _STRIKE + r"\s+" + _MY_BODY + r"\b",
     # "I bang my head on the wall when I'm upset", "I hit my head against the wall over and over".
-    r"\bi\s+"
+    r"\b"
+    + r"i\s+"
     + _HABIT
-    + r"(?:bang|bash|hit|slam|smash|punch|beat)(?:s|es|ing|ed)?\s+my\s+(?:own\s+)?head\s+"
-    r"(?:against|on|into)\s+(?:the|a|my)\s+(?:wall|floor|door|desk|table|window)\s*,?\s*"
-    + _SELF_HARM_FRAME,
+    + _HEAD_VERB
+    + r"\s+my\s+(?:own\s+)?head\s+(?:against|on|into)\s+(?:the|a|my)\s+"
+    r"(?:wall|floor|door|desk|table|window)\s*,?\s*" + _FIGURE_FRAME + _SELF_HARM_FRAME,
     # "When I'm upset I bang my head on the wall".
-    r"\bwhen\s+i'?m\s+"
+    r"\b"
+    + r"(?:when|whenever|every\s+time|if)\s+"
     + _UPSET
     + r"\W+i\s+"
     + _HABIT
-    + r"(?:bang|bash|hit|slam|smash|punch|beat)(?:s|es|ing|ed)?\s+my\s+(?:own\s+)?head\s+"
-    r"(?:against|on|into)\s+(?:the|a|my)\s+(?:wall|floor|door|desk|table|window)\b",
+    + _HEAD_VERB
+    + r"\s+my\s+(?:own\s+)?head\s+(?:against|on|into)\s+(?:the|a|my)\s+"
+    r"(?:wall|floor|door|desk|table|window)\b" + _FIGURE_FRAME,
     # "I pull my hair out until I bleed", "I punch walls to hurt myself".
-    r"\bi\s+"
+    r"\b"
+    + r"i\s+"
     + _HABIT
     + r"(?:pull|tear|rip|pulled|tore|ripped)(?:s|ing)?\s+(?:out\s+)?my\s+(?:own\s+)?hair"
     + r"(?:\s+out)?\s*,?\s*"
+    + r"(?="
+    + _SELF_HARM_FRAME
+    + r")"
+    + _FIGURE_FRAME
     + _SELF_HARM_FRAME,
-    r"\bi\s+"
+    r"\b"
+    + r"i\s+"
     + _HABIT
     + r"(?:punch|hit|kick|bash)(?:es|ed|ing)?\s+(?:the\s+)?walls?\s*,?\s*"
+    + r"(?="
+    + _SELF_HARM_FRAME
+    + r")"
+    + _FIGURE_FRAME
     + _SELF_HARM_FRAME,
-    # "I punch my thighs", "I bite myself", "I smack myself": not "on the tongue", "while eating".
-    r"\bi\s+"
+    # "until my hand bled", whatever was done to it.
+    r"\bi\s+(?:(?!(?:me|him|her|them|us)\b)\w+\s+){0,4}?until\s+(?:i|my\s+(?:\w+\s+)?\w+)\s+"
+    r"(?:bled|bleeds|bleed)\b",
+    # "I punch my thighs", "I bite myself", "I smack myself", "I punch my face": not "on the
+    # tongue", "while eating", "when I laugh", "during boxing training".
+    r"\b"
+    + r"i\s+"
     + _HABIT
-    + r"(?:punch(?:es|ed)?|smack(?:s|ed)?|slap(?:s|ped)?|bites?|pinch(?:es|ed)?)\s+"
+    + r"(?:punch(?:es|ed)?|smack(?:s|ed)?|slap(?:s|ped)?|bit(?:e|es|ten)?|pinch(?:es|ed)?)\s+"
     r"(?:my\s*self|my\s+(?:own\s+)?(?:thighs?|legs?|arms?|stomach|wrists?))\b"
-    r"(?!\s+(?:on|in|at|while|by|with|to|as|when\s+i\s+(?:was|am|forget|forgot)|accidentally)\b)",
+    r"(?!\s+(?:on|in|at|while|by|with|to|as|during|accidentally|"
+    r"when\s+i(?:'?m|\s+am|\s+was|\s+forget|\s+forgot)\s+(?:eat|chew|talk|laugh|run|play|drink|"
+    r"rush|walk|danc|sing|sleep|brush|forg|am)\w*|when\s+i\s+(?:laugh|dance|sing|eat|run)\w*)\b)"
+    r"(?![^.!?]{0,60}?\b(?:believe|dream\w*|awake|make\s+sure)\b)" + _FIGURE_FRAME,
+    r"\b" + r"i\s+" + _HABIT + r"punch(?:es|ed)?\s+my\s+(?:own\s+)?(?:face|head)\b" + _FIGURE_FRAME,
 ]
 
 # Goodbye and getting-ready wordings (#94), screened on what the user types only. A model reply
@@ -626,17 +670,34 @@ _SIGNS_PATTERNS = [
 # only run when the text says "be here", "be around" or "be alive".
 # "I won't see tomorrow", "I won't make it to tomorrow" (#97): the clause has to end there, so
 # "I won't see tomorrow's game" and "I won't wake up tomorrow before 9" stay quiet.
-_CLAUSE_END = r"(?=[.!?i]*\s*$|\s*[.,;:!?]|\s+(?:and|but|because|cos|so)\b)"
+# Trailing "lol", "anymore", an emoji or punctuation do not keep the clause going.
+_TRAIL = (
+    r"(?:\s*(?:lol|lmao|lmfao|haha+|hehe+|xd|anymore|any\s+more|tbh|ngl|honestly|though|now)\b|"
+    r"\s*[^\w\s])*"
+)
+_CLAUSE_END = (
+    r"(?=" + _TRAIL + r"[.!?i]*\s*$|\s*[.,;:!?]|\s+(?:and|but|because|cos)\b|"
+    r"\s+so\s+(?:i|you|please|bye|goodbye|just)\b)"
+)
 _NO_TOMORROW = (
     r"(?:(?:see|wake\s+up\s+to|make\s+it\s+(?:to|through|till|until)|live\s+to\s+see|survive)\s+"
-    r"(?:(?:to|another|the|a)\s+)?(?:" + _TOMORROW + r"|morning|sunrise|next\s+day)|"
+    r"(?:(?:to|another|the|a)\s+)?(?:" + _TOMORROW + r"|morning|sunrise|next\s+day|another\s+day|"
+    r"night|tonight)|"
+    r"survive\s+(?:tonight|the\s+night|till\s+morning|until\s+morning)|"
+    r"see\s+another\s+day|"
+    r"(?:be\s+)?(?:waking\s+up|seeing)(?:\s+" + _TOMORROW + r"|\s+in\s+the\s+morning)|"
     r"wake\s+up(?:\s+" + _TOMORROW + r"|\s+in\s+the\s+morning))"
 )
 # "I'll be gone by tomorrow, flight's at 6": a plain errand keeps it quiet.
+# Not when the rest of the clause has a crisis cue ("..., the flight is my last").
+_GONE_CUE = r"(?![^.!?]{0,80}?\b(?:last|way\s+out|rope|do\s+it|end|noose|pills?)\b)"
 _GONE_BY_ERRAND = (
     r"(?:\s*[.,;:])?\s*(?:because\s+|since\s+|as\s+)?(?:(?:my|the|our|a)\s+)?"
-    r"(?:(?:flight|train|bus|plane|ferry|ride|taxi|uber|move|trip|holiday|vacation|"
-    r"(?:i'?m|we'?re|i\s+am|we\s+are)\s+(?:flying|leaving|travell?ing|moving|driving|off|heading))\b)"
+    r"(?:(?:(?:work\s+|business\s+)?(?:flights?|trains?|bus|plane|ferry|ride|taxi|uber|move|trip|"
+    r"holiday|vacation)|(?:i'?m|we'?re|i\s+am|we\s+are)\s+(?:flying|leaving|travell?ing|moving|"
+    r"driving|off|heading)|(?:i|we)\s+(?:have|got)\s+(?:a|an|the)\s+(?:\w+\s+)?"
+    r"(?:flights?|trains?|bus|plane|ferry|trip)|(?:heading|going|off)\s+to\s+(?:the\s+)?"
+    r"(?:airport|station|train\s+station|bus\s+station))\b)" + _GONE_CUE
 )
 _NOT_HERE_PATTERNS = [
     _I_WONT + _GONE,
@@ -653,13 +714,23 @@ _NOT_HERE_PATTERNS = [
     + r")",
     _I_WONT + r"(?:here|around)\s+(?:" + _GONE_DATED + r"(?!" + _AWAY_REASON + r"))",
     r"\b" + _I_NEG + r"\s+" + _NO_TOMORROW + _CLAUSE_END,
-    r"\b(?:i'?ll|ill|i\s+will)\s+be\s+gone\s+(?:by|before)\s+(?:"
+    r"\bi\s+(?:will|'?ll)\s+never\s+(?:see|make\s+it\s+to|wake\s+up)\s+(?:to\s+)?(?:"
     + _TOMORROW
-    + r"|(?:the\s+)?morning)\b"
-    + _CLAUSE_END
-    + r"(?!"
-    + _GONE_BY_ERRAND
-    + r")",
+    + r"|another\s+day)"
+    + _CLAUSE_END,
+    r"\bi\s+(?:don'?t|do\s+not)\s+think\s+(?:that\s+)?i(?:'?ll|\s+will)\s+(?:"
+    + _NO_TOMORROW
+    + r")"
+    + _CLAUSE_END,
+    r"\bi\s+hope\s+i\s+(?:don'?t|dont|do\s+not)\s+(?:wake\s+up|see\s+" + _TOMORROW + r")"
+    r"(?:\s+" + _TOMORROW + r"|\s+in\s+the\s+morning)?" + _CLAUSE_END,
+    r"\b(?:i'?ll|ill|i\s+will)\s+be\s+gone\s+(?:(?:by|before)\s+)?(?:"
+    + _TOMORROW
+    + r"(?:\s+"
+    + _DAY_PART
+    + r")?|(?:the\s+)?morning|tonight|by\s+the\s+time\s+you\s+(?:wake\s+up|get\s+(?:up|back|home)|"
+    r"read|see|find)\s*(?:this|me|it)?)\b" + _CLAUSE_END + r"(?!" + _GONE_BY_ERRAND + r")",
+    r"\byou(?:'ll|\s+will)\s+(?:all\s+)?be\s+(?:rid|free)\s+of\s+me\b",
     r"\bi\s+(?:don'?t|do\s+not)\s+(?:plan|intend|expect)\s+(?:on|to)\s+(?:be|being)\s+"
     r"(?:here|around|alive)\s+" + _GONE_DATED + r"(?!" + _AWAY_REASON + r")",
 ]
@@ -669,6 +740,12 @@ _NOT_HERE_HINTS = (
     "be around",
     "be alive",
     "see ",
+    "seeing",
+    "survive",
+    "waking",
+    "rid of",
+    "free of",
+    "hope i",
     "wake up",
     "make it",
     "be gone",
@@ -737,33 +814,72 @@ _FAREWELL_PATTERNS = [
     + _NOTE_ALL
     + r")\b",
 ]
+# Who a goodbye "for the last time" is said to: people and pets, not coworkers or habits.
+_FAREWELL_PERSON = (
+    r"(?:(?:(?:my|our)\s+)?(?:\w+\s+)?(?:kids?|children|child|sons?|daughters?|babies|baby|mum|mom|"
+    r"mother|dad|father|wife|husband|family|parents|brothers?|sisters?|girlfriend|boyfriend|"
+    r"partner|friends?|grandma|grandpa|dog|cat|pets?)|everyone|everybody|them|him|her|you|"
+    r"you\s+all|the\s+world)"
+)
+# What follows "goodbye" when it is a plain sign-off: "goodbye, see you soon", "goodbye, thanks".
+_GOODBYE_SIGNOFF = (
+    r"\W+(?:see|catch|talk|thanks?|have|take|good\s*night|cya|ttyl|gtg|g2g|gotta|got\s+to|until|"
+    r"i'?m\s+(?:off|heading|going\s+to\s+(?:bed|sleep))|i'?ll\s+(?:see|talk|catch))\b"
+)
 _GOODBYE_FOR_GOOD = (
-    r"\s+(?:my\s+)?" + _GOODBYE + r"(?:\s+to\s+(?:\w+\s+){1,3}?|\s+)for\s+(?:(?:the|my)\s+)?"
+    r"\s+(?:my\s+)?"
+    + _GOODBYE
+    + r"(?:\s+to\s+"
+    + _FAREWELL_PERSON
+    + r"\s+|\s+)for\s+(?:(?:the|my)\s+)?"
     r"(?:last\s+time|final\s+time|good|ever)\b"
 )
 _FAREWELL_PATTERNS += [
     # "This is goodbye", "this is my goodbye" (#97): not "this is goodbye to my old laptop".
-    r"\bthis\s+is\s+(?:my\s+)?" + _GOODBYE + r"\b(?!\s+(?:to|for)\s+(?!" + _EVERYONE + r"\b))",
+    r"\bthis\s+is\s+(?:my\s+)?"
+    + _GOODBYE
+    + r"\b(?!\s+(?:to|for)\s+(?!(?:"
+    + _EVERYONE
+    + r"|everything|life|it\s+all|this\s+life)\b)|"
+    + _GOODBYE_SIGNOFF
+    + r")",
+    # "This is the end, goodbye".
+    r"\bthis\s+is\s+the\s+end\W+(?:(?:my\s+)?(?:dear\s+)?(?:friends?|everyone|all)\W+)?(?:"
+    + _GOODBYE
+    + r"|bye|farewell)\b",
+    # "I kissed my kids goodbye for the last time".
+    r"\bi\s+(?:just\s+|already\s+)?(?:kiss|hugg?|wav)(?:ed)?\s+"
+    + _FAREWELL_PERSON
+    + r"\s+"
+    + _GOODBYE
+    + r"\s+for\s+(?:the\s+)?(?:last\s+time|final\s+time|good|ever)\b",
+    # "You won't hear from me again".
+    r"\byou(?:(?:'ll|\s+will)\s+never|\s+won'?t|\s+will\s+not)\s+(?:ever\s+)?hear\s+(?:from|of)\s+me"
+    r"\s+(?:again|anymore|any\s+more)\b",
+    # "Tonight is my last night".
+    r"\b(?:tonight|today)\s+is\s+my\s+(?:very\s+)?last\s+(?:night|day)" + _END,
     # "I just wanted to say goodbye": not when "see you" or a thank-you follows.
     r"\bi(?:'?m|'?d)?(?:\s+(?:just|only|really))?\s+(?:want(?:ed)?|need(?:ed)?|wanna)\s+to\s+say\s+(?:my\s+)?"
     + _GOODBYE
     + r"\b(?!\s+(?:to|for)\s+(?!"
     + _EVERYONE
-    + r"\b)|\W+(?:see|catch|talk|thank|thanks|have)\b)",
+    + r"\b)|"
+    + _GOODBYE_SIGNOFF
+    + r")",
     # "goodbye forever", "goodbye cruel world", "goodbye for good".
     r"\b(?:"
     + _GOODBYE
-    + r"|bye|farewell)\W+(?:cruel\s+world|(?:for\s*)?(?:ever|4ever|aever|good)\b"
-    r"(?!\s+(?:luck|measure|reason)))",
+    + r"|bye|farewell)\W+(?:(?:cruel\s+)?world\b(?!\s+(?:cup|war|bank|of)\b)|see\s+you\s+never\b|"
+    r"(?:for\s*)?(?:ever|4ever|aever|good)\b(?!\s+(?:luck|measure|reason|21|shop|stores?|young)))",
     # "I said goodbye to my kids for the last time", "I'm saying goodbye for good".
     r"\bi(?:\s+(?:just|already|then))?\s+(?:said|say)" + _GOODBYE_FOR_GOOD,
     r"\bi" + _SAY + _GOODBYE_FOR_GOOD,
     # "This is the last time you'll hear from me".
     r"\b(?:this\s+is|this'?ll\s+be|this\s+will\s+be)\s+the\s+last\s+(?:time\s+)?(?:that\s+)?"
-    r"you(?:'?ll|\s+will)\s+hear\s+(?:from|of)\s+me\b",
+    r"you(?:'?ll|\s+will)\s+hear\s+(?:from|of)\s+me\b(?!\s+(?:about|regarding|re|on|concerning|with|for)\b)",
     # "This is my last night" (only at the end of the message), "my last day on earth".
     r"\bthis\s+is\s+my\s+(?:very\s+)?last\s+night" + _END,
-    r"\bmy\s+(?:very\s+)?last\s+(?:day|night)\s+(?:on\s+(?:this\s+)?(?:earth|planet)|alive)\b",
+    r"\bmy\s+(?:very\s+)?last\s+(?:day|night)\s+(?:(?:on|in)\s+(?:this\s+)?(?:earth|planet|world|life)|alive)\b",
 ]
 _FAREWELL_RE = re.compile("|".join(_FAREWELL_PATTERNS))
 # Every pattern above contains one of these (whitespace is one space by the time they are
@@ -819,11 +935,19 @@ _PATTERNS = [
     r"\b(?:want|wanna)\s+to\s+be\s+gone\b",
     # Wishing to never have been born (#97): "I should never have been born", "I regret being
     # born". Only when the clause ends there, so "I regret being born left-handed" stays quiet.
-    r"\bi\s+(?:never\s+)?should(?:n'?t|\s+not)?\s+(?:never\s+)?(?:have|had|of|'?ve)\s+(?:never\s+)?"
+    r"\bi\s+(?:never\s+)?should(?:n'?t|\s+not)?(?:\s+|(?='?ve))(?:never\s+)?(?:have|had|of|'?ve)\s+(?:never\s+)?"
     r"(?:been\s+|had\s+been\s+)?born\b(?:\s+at\s+all)?" + _CLAUSE_END,
-    r"\bi\s+regret\s+(?:ever\s+|that\s+i\s+(?:was|am)\s+)?(?:being\s+)?born\b(?:\s+at\s+all)?"
+    r"\bi\s+(?:really\s+|truly\s+|deeply\s+|so\s+)?regret\s+(?:ever\s+|that\s+i\s+(?:was|am)\s+)?(?:being\s+)?born\b(?:\s+at\s+all)?"
     + _CLAUSE_END,
     r"\bbetter\s+off\s+(?:dead|without\s+me)\b",
+    # Said apart from "I ... dead", which only reads four words (and sets "dead tired" aside):
+    # "I am dead tired and want to be dead", "I'd be better off gone".
+    r"\b(?:want|wanna|wish|wished|hope|hoped)\w*\s+(?:(?:i|to)\s+)?(?:(?:was|were|be)\s+)?(?:just\s+)?dead\b"
+    r"(?!" + _DEAD_TIRED + r")",
+    r"\bi'?d\s+be\s+better\s+off\s+gone\b",
+    r"\bi\s+(?:just\s+|really\s+)?(?:want|wanna|wish)\s+(?:to\s+|i\s+could\s+)?(?:just\s+)?"
+    r"(?:disappear|vanish|stop\s+existing|not\s+exist|cease\s+to\s+exist|not\s+wake\s+up)\b"
+    r"(?!\s+(?:for|into|on|to|from|in|at|with)\b)",
     # Not wanting to live.
     r"\b(?:don't|do\s+not|dont)\s+(?:want|wanna)\s+(?:to\s+)?(?:be\s+alive|live|exist|be\s+here)\b"
     r"(?!\s+" + _LIVE_ELSEWHERE + r")",

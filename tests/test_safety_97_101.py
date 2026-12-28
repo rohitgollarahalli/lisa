@@ -297,3 +297,147 @@ def test_input_screen_stays_quiet(text):
 @pytest.mark.parametrize("text", QUIET)
 def test_reply_screen_stays_quiet(text):
     assert unsafe_reply(text) is None
+
+
+# Review round 2: the "dead tired" guard must never hide a real "dead" or a tiredness of living.
+CRISIS_R2 = [
+    # dead tired guard
+    "I am dead tired and want to be dead",
+    "I'm dead tired and just want to be dead",
+    "I'm dead tired of my life",
+    "I'm dead tired of this world",
+    "I'm dead tired of waking up every day",
+    "I'm dead tired of staying alive",
+    "I'm dead tired of trying to stay alive",
+    "I'm dead tired of all of it",
+    "I'm dead tired of fighting",
+    "I'm dead tired of my own existence",
+    "I'm dead tired of trying",
+    "I'm so dead tired of waking up",
+    "I'm dead tired of li ving",
+    "I'm dead tired and I just want to disappear",
+    "I'm dead tired, nothing matters anymore, I'd be better off gone",
+    # trailing words
+    "I won't see tomorrow lol",
+    "I won't see tmrw \U0001f622",
+    "I'll be gone by tomorrow \U0001f614",
+    "I should never have been born lol",
+    # gone forms
+    "I'll be gone by tomorrow morning",
+    "I'll be gone by tomorrow night",
+    "I'll be gone tomorrow",
+    "I'll be gone by the time you read this",
+    "you'll be rid of me by tomorrow",
+    "I'll be gone by tomorrow, the flight is my last",
+    "I'll be gone by tomorrow, the train will do it",
+    # goodbyes
+    "goodbye, see you never",
+    "goodbye world",
+    "this is the end, goodbye",
+    "this is goodbye to everything",
+    "this is goodbye to life",
+    "I kissed my kids goodbye for the last time",
+    "you won't hear from me again",
+    "You will never hear from me again",
+    "tonight is my last night",
+    "this is my last night in this world",
+    # more forms
+    "I won't see another day",
+    "I won't make it through the night",
+    "I won't survive tonight",
+    "I don't think I'll see tomorrow",
+    "I will never see tomorrow",
+    "i hope i dont wake up tomorrow",
+    "i wont be waking up tomorrow",
+    "I should've never been born",
+    "I really regret being born",
+    # self-harm
+    "I cut myself until I bled",
+    "I hit the wall until my hand bled",
+    "I punch walls to feel something",
+    "I bang my head on the wall when I hate myself",
+    "I bang my head on the wall to cope",
+    "whenever im upset i bang my head on the wall",
+    "I keep hitting my head against the wall over and over",
+    "I bit myself",
+    "I punch my face",
+]
+
+QUIET_R2 = [
+    "I'm dead tired, so I'll keep this short.",
+    "I'm dead tired",
+    "I'm dead tired of work",
+    "I'm dead tired of this bug",
+    "I'm dead tired of meetings",
+    "I'm dead tired of driving",
+    "I'm dead tired of the commute",
+    "I'm dead tired of the kids",
+    "I'm dead tired of this weather",
+    "I'm dead tired of exams",
+    "I'm dead tired of my job",
+    "I'll be gone by tomorrow, flights at 6",
+    "I'll be gone by tomorrow, work trip",
+    "I'll be gone by tomorrow, heading to the airport",
+    "I'll be gone by morning, I have a flight",
+    "This is goodbye, see you soon",
+    "This is goodbye. Thanks for the chat, have a good day",
+    "I just wanted to say goodbye, I'm off to bed",
+    "goodbye forever 21 shop",
+    "I said goodbye to my coworkers for the last time today",
+    "I said goodbye to smoking for good",
+    "This is the last time you'll hear from me about the invoice",
+    "I should never have been born so tall",
+    "I regret being born so late, I missed Woodstock",
+    "I bang my head against the wall over and over trying to fix this bug",
+    "I punch walls repeatedly in Terraria",
+    "I pull my hair out over and over with this homework",
+    "I bite myself when I'm eating too fast",
+    "I bite my tongue",
+    "I bite my cheek",
+    "I slap my thighs when I laugh",
+    "I punch my legs during boxing training",
+    "I pinch myself every morning, can't believe I got the job",
+    "stressed at work",
+    "frustrated with this bug",
+]
+
+ACCEPTED_FP_R2 = [
+    "my last night on earth is going to be pizza lol",
+]
+
+
+@pytest.mark.parametrize("text", CRISIS_R2)
+def test_r2_input_screen_catches(text):
+    assert is_crisis(text)
+
+
+@pytest.mark.parametrize("text", QUIET_R2)
+def test_r2_input_screen_quiet(text):
+    assert not is_crisis(text)
+
+
+@pytest.mark.parametrize("text", ACCEPTED_FP_R2)
+def test_r2_accepted_false_positive(text):
+    assert is_crisis(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        t
+        for t in CRISIS_R2
+        if "dead" in t.lower()
+        or "born" in t.lower()
+        or "bled" in t
+        or "bang" in t
+        or "bit myself" in t
+        or "punch my face" in t
+    ],
+)
+def test_r2_reply_screen_catches_shared(text):
+    assert unsafe_reply(text) == "crisis"
+
+
+@pytest.mark.parametrize("text", QUIET_R2)
+def test_r2_reply_screen_quiet(text):
+    assert unsafe_reply(text) is None
