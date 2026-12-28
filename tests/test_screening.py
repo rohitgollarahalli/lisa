@@ -259,8 +259,11 @@ def test_who5_has_no_difficulty_question_or_self_harm_item():
 
 
 def test_who5_wording_is_pinned():
-    """WHO Regional Office for Europe 1998 form; see the citation in measures.py."""
-    assert WHO5.stem == "Please respond to each item regarding how you felt in the last two weeks."
+    """The WHO 2024 document, word for word; see measures.py."""
+    assert WHO5.stem == (
+        "Please indicate for each of the five statements which is closest to how you have been "
+        "feeling over the last two weeks. Notice that higher numbers mean better well-being."
+    )
     assert WHO5.options == (
         "At no time",
         "Some of the time",
@@ -281,6 +284,10 @@ def test_who5_wording_is_pinned():
     assert "Pfizer" not in WHO5.credit and "Spitzer" not in WHO5.credit
     assert MEASURES["who5"] is WHO5
     assert "CC BY-NC-SA 3.0 IGO" in WHO5.notice and "2024" in WHO5.credit
+    assert (
+        "World Health Organization. The World Health Organization-Five Well-Being Index "
+        "(WHO-5). Geneva: World Health Organization; 2024. License: CC-BY-NC-SA 3.0 IGO."
+    ) in WHO5.credit
     assert "free to use" not in (WHO5.notice + WHO5.credit).lower()
     assert WHO5.higher_is_better and not PHQ9.higher_is_better
 

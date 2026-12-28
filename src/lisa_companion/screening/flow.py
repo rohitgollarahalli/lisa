@@ -156,7 +156,7 @@ def _ask_questionnaire(
     difficulty question too. Returns the result of the FINAL answers and whether a self-harm
     answer above zero was given at any point: the crisis message is shown the moment such an
     answer is given and cannot be taken back, so changing it later does not undo that."""
-    write(f"\n{q.name}\n{q.stem}")
+    write(f"\n{q.name}\n{q.stem}\n{q.credit}")
     n_items = len(q.items)
     answers: list[int] = []  # answers[i] is item i+1; its length is the question being asked
     difficulty: int | None = None

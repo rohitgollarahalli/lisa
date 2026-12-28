@@ -442,3 +442,11 @@ def test_who5_table_has_no_difficulty_column_but_phq9_does(seeded, monkeypatch, 
     who5 = out.split("## WHO-5 results")[1].split("## ")[0]
     assert "Difficulty" not in who5
     assert "Difficulty these problems cause" in out.split("## PHQ-9 results")[1].split("## ")[0]
+
+
+def test_report_carries_the_who5_citation(seeded, monkeypatch, capsys):
+    _pass(monkeypatch, PASS)
+    assert cli.main(["report"]) == 0
+    assert "Geneva: World Health Organization; 2024" in capsys.readouterr().out
+    page = report.render_html(report.build([_rec()]))
+    assert "Geneva: World Health Organization; 2024" in page

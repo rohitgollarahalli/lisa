@@ -21,20 +21,25 @@ the sources named below on 2026-12-28 (WHO-5) and 2026-12-05 (the rest).
   licensed under the same or an equivalent Creative Commons licence.
 - Citation (the WHO's suggested one): World Health Organization. The World Health
   Organization-Five Well-Being Index (WHO-5). Geneva: World Health Organization; 2024.
-  License: CC-BY-NC-SA 3.0 IGO.
+  License: CC-BY-NC-SA 3.0 IGO. Lisa shows this citation before the first WHO-5 question
+  (terminal and web app), again on the results screen, and in the history report.
 - Translations: the WHO asks for this disclaimer next to the suggested citation: "This
   translation was not created by the World Health Organization (WHO). WHO is not
   responsible for the content or accuracy of this translation. The original English
   edition shall be the binding and authentic edition". Lisa ships the English text only.
-- Changes made by Lisa: none to the items or labels, except that item 1 reads "cheerful
-  and in good spirits" as in Topp et al. 2015 (the 1998 form prints "cheerful in good
-  spirits"). Scoring follows the form (raw 0-25, times 4 for a percentage). The cut-offs
-  (50 or below, and 28 or below) are from Topp CW et al., Psychother Psychosom
-  2015;84:167-176, not from the WHO document.
+- Changes made by Lisa: none to the instruction line, the five items or the six answer
+  labels, which are the 2024 WHO wording word for word. Only the presentation of the 0-5
+  scale differs: the WHO form shows it as a grid from 5 to 0 with a worked example; Lisa
+  lists the answers from 0 to 5 in the terminal, and the web app shows the labels without
+  numbers (so "higher numbers mean better well-being" is not literally visible there).
+  Scoring follows the form (raw 0-25, times 4 for a percentage). The cut-offs Lisa uses (50
+  or below, and 28 or below) are from Topp CW et al., Psychother Psychosom 2015;84:167-176;
+  the WHO document gives "below 50, or a raw score below 13" for further assessment.
 - What this means for you: the MIT licence of the rest of Lisa does not widen the terms of
   the WHO-5 text. Do not use that text commercially (for example in a paid product or
   service) without the WHO's permission, keep this notice and the citation with it, and
-  share any adapted version of it under the same or an equivalent licence. If you need an
+  share any adapted version of it under the same or an equivalent licence. To ask the WHO
+  for permission for commercial use, see <https://www.who.int/copyright>. If you need an
   MIT-only build, remove the `WHO5` entry from `MEASURES` in `measures.py` and the WHO-5
   wording with it. This is a plain-language summary, not legal advice.
 - Not confirmed: the WHO-5 pages of the Psychiatric Research Unit (Mental Health Centre North
@@ -52,7 +57,8 @@ the sources named below on 2026-12-28 (WHO-5) and 2026-12-05 (the rest).
   colleagues, with an educational grant from Pfizer Inc. The PHQ and GAD-7 instructions
   (<https://www.phqscreeners.com/images/sites/g/files/g10016261/f/201412/instructions.pdf>)
   say the measures are in the public domain and "No permission is required to reproduce,
-  translate, display or distribute." Lisa shows that credit with each of them.
+  translate, display or distribute." Lisa shows that credit with each questionnaire, before the first question and again
+  on the results screen.
 - Not confirmed: the current Terms of Use on phqscreeners.com were not read.
   "Public domain" is that site's own wording, not a legal finding.
 

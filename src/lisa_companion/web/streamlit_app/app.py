@@ -336,6 +336,7 @@ def checkin_page(country: str) -> None:
     q = MEASURES[str(measure)]
     st.subheader(q.name)
     st.write(q.stem)
+    st.caption(q.credit)
     answers: list[int | None] = []
     for number, item in enumerate(q.items, start=1):
         answer = _choice(f"{number}. {item}", q.options, f"item-{q.id}-{number}")

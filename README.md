@@ -4,6 +4,8 @@
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
+Lisa's code is MIT; the bundled WHO-5 text is CC BY-NC-SA 3.0 IGO, see THIRD_PARTY_NOTICES.md.
+
 **Lisa is a private check-in that helps you assess your mental health, on your own
 computer.** You can talk to it, or answer a short questionnaire doctors use (PHQ-9 or
 PHQ-2 for depression, GAD-7 for anxiety, WHO-5 for wellbeing). You get a score and plain-language next steps.

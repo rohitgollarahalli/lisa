@@ -68,12 +68,11 @@ lisa checkin --measure gad7 --country GB
   Bech 2015 (Psychother Psychosom 84:167-176,
   [Karger](https://karger.com/pps/article/84/3/167/282903/)). It is a wellbeing screen, not
   a diagnosis of depression. It has no self-harm question (helplines are still listed
-  with the result; the PHQ-9 offer asks about it). Wording and scoring follow the WHO Regional
-  Office for Europe form (1998), as reproduced
-  [here](https://m3ewb-research.media.uconn.edu/wp-content/uploads/sites/3234/2024/01/who5WellbeingIndex.pdf),
-  and WHO's own 2024 document (WHO/UCN/MSD/MHE/2024.1, which also gives "below 50, or a raw
-  score below 13" as the cut-off for further assessment). Item 1 reads "cheerful and in good
-  spirits" as in the 2015 review; the 1998 form prints "cheerful in good spirits". Lisa uses
+  with the result; the PHQ-9 offer asks about it). Wording and scoring are WHO's own 2024
+  document (WHO/UCN/MSD/MHE/2024.1, which also gives "below 50, or a raw score below 13" as
+  the cut-off for further assessment); the instruction line, the five items and the answer
+  labels are unchanged. Lisa only changes how the scale is shown (see
+  [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)). Lisa uses
   only the total-score cut-offs; it does not apply the separate rule, sometimes cited for
   the WHO-5, of looking further when a single item is answered 0 or 1.
 - **WHO-5 licence.** See also [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). The WHO-5 document is (c) World Health Organization 2024 and is
