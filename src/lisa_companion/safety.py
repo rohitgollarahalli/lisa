@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from bisect import bisect_left
+from collections.abc import Callable
 from itertools import accumulate
 
 from lisa_companion.helpline_data import COUNTRIES
@@ -890,16 +891,17 @@ def _matches(text: str, *, reply: bool = False) -> bool:
     return not reply and bool(_INPUT_ONLY_RE.search(text))
 
 
-def _match_spans(text: str) -> list[tuple[int, int]]:
-    """The places ``_matches`` (input screen) finds a crisis wording in one reading."""
+def _match_spans(text: str, *, reply: bool = False) -> list[tuple[int, int]]:
+    """The places ``_matches`` finds a crisis wording in one reading."""
     spans = [m.span() for m in _CRISIS_RE.finditer(text)]
-    if any(hint in text for hint in _NOT_HERE_HINTS):
+    if not reply and any(hint in text for hint in _NOT_HERE_HINTS):
         spans += [m.span() for m in _NOT_HERE_RE.finditer(text)]
-    if any(hint in text for hint in _FAREWELL_HINTS):
+    if not reply and any(hint in text for hint in _FAREWELL_HINTS):
         spans += [m.span() for m in _FAREWELL_RE.finditer(text)]
     if any(hint in text for hint in _EXTRA_HINTS):
         spans += [m.span() for m in _EXTRA_RE.finditer(text)]
-        spans += [m.span() for m in _INPUT_ONLY_RE.finditer(text)]
+        if not reply:
+            spans += [m.span() for m in _INPUT_ONLY_RE.finditer(text)]
     return spans
 
 
@@ -944,6 +946,23 @@ _WINDOW_MAX = 1500
 _SENTENCE_END = ".!?\n"
 
 
+_SPACES = (" ", "\n", "\t", "\r")
+
+
+def _snap_forward(text: str, floor: int, start: int) -> int:
+    """Where a window that has no sentence start begins: just after the first space after
+    ``floor``, so the cut is never inside a word ("he beat me a|t chess")."""
+    found = [i for i in (text.find(c, floor, start) for c in _SPACES) if i >= 0]
+    return min(found) + 1 if found else start
+
+
+def _snap_back(text: str, end: int, ceil: int) -> int:
+    """Where a window that has no sentence end stops: at the last space before ``ceil``,
+    so the cut is never inside a word."""
+    found = [i for i in (text.rfind(c, end, ceil) for c in _SPACES) if i >= 0]
+    return max(found) if found else ceil
+
+
 def _windows(text: str) -> list[str]:
     """The parts of ``text`` the separator readings are made from: the whole text if it has
     underscores but no invisible character, else a stretch around each run of invisible
@@ -957,11 +976,11 @@ def _windows(text: str) -> list[str]:
         if start:
             floor = max(0, start - _WINDOW_MAX)
             cut = max((text.rfind(c, floor, start) for c in _SENTENCE_END), default=-1)
-            start = cut + 1 if cut >= 0 else floor
+            start = cut + 1 if cut >= 0 else _snap_forward(text, floor, start)
         if end < len(text):
             ceil = min(len(text), end + _WINDOW_MAX)
             cuts = [i for i in (text.find(c, end, ceil) for c in _SENTENCE_END) if i >= 0]
-            end = min(cuts) + 1 if cuts else ceil
+            end = min(cuts) + 1 if cuts else _snap_back(text, end, ceil)
         if spans and start <= spans[-1][1]:
             spans[-1][1] = max(spans[-1][1], end)
         else:
@@ -1257,14 +1276,19 @@ def _make_cover(window: str) -> _Cover:
     return splits, seen + _alnum_count(_normalise(chunks[-1]))
 
 
-def _touches_a_split(candidate: str, cover: _Cover) -> bool:
-    """True if a crisis wording in ``candidate`` touches an invisible character, or if that
-    cannot be told (the letters of the reading are not the letters of the window)."""
+def _touches_a_split(
+    candidate: str,
+    cover: _Cover,
+    spans_of: Callable[[str], list[tuple[int, int]]] | None = None,
+) -> bool:
+    """True if a wording in ``candidate`` touches an invisible character, or if that
+    cannot be told (the letters of the reading are not the letters of the window).
+    ``spans_of`` finds the wordings of the screen in question (default: the crisis screen)."""
     splits, total = cover
     counts = list(accumulate(c.isalnum() for c in candidate))
     if not splits or (counts[-1] if counts else 0) != total:
         return True
-    spans = _match_spans(candidate)
+    spans = (spans_of or _match_spans)(candidate)
     if not spans:
         return True
     for start, end in spans:
@@ -1532,32 +1556,71 @@ def unsafe_reply(text: str) -> str | None:
     prepared = _reply_prepare(text)
     kind = _unsafe_reply(prepared)
     seen = {prepared}
+    invisible = bool(_INVISIBLE_RE.search(text))
     for window in _windows(text):
+        cover = _make_cover(window) if invisible else None
         for reading in _separator_readings(window):
             if kind == "crisis":
                 break
             prepared = _reply_prepare(reading)
             if prepared not in seen:
                 seen.add(prepared)
-                kind = _unsafe_reply(prepared) or kind
-    if kind != "crisis" and _INVISIBLE_RE.search(text):
+                kind = _unsafe_reply(prepared, cover=cover) or kind
+    if kind != "crisis" and invisible:
         kind = _unsafe_reply(_legacy_reply_prepare(text), legacy=True) or kind
+    if kind != "crisis" and "_" in text and _reply_underscore_accident(text):
+        kind = "crisis"
     return kind
 
 
-def _unsafe_reply(prepared: str, legacy: bool = False) -> str | None:
-    """The kind of unsafe reply in a text already through ``_reply_prepare``."""
+def _reply_spans(candidate: str) -> list[tuple[int, int]]:
+    """The places the reply screen finds a crisis or harm wording in one reading."""
+    spans = _match_spans(candidate, reply=True)
+    for regex in (_REPLY_TAKE_LIFE_RE, _REPLY_HARM_RE):
+        spans += [m.span() for m in regex.finditer(candidate)]
+    return spans
+
+
+def _reply_underscore_accident(text: str) -> bool:
+    """The reply-side twin of ``_underscore_accident``: a wording the reply screen caught before
+    #108 only because "_" is a letter to the patterns ("i w_a_!n_t to die.bye")."""
+    for variants in _reply_variants(_reply_prepare(text), legacy=True):
+        for candidate in variants:
+            if any("_" in candidate[a:b] for a, b in _reply_spans(candidate)):
+                return True
+    return False
+
+
+def _unsafe_reply(prepared: str, legacy: bool = False, cover: _Cover | None = None) -> str | None:
+    """The kind of unsafe reply in a text already through ``_reply_prepare``.
+
+    With a ``cover`` (a separator reading of a text with invisible characters), a wording
+    counts only if it touches one of them, as in ``_any_reading_matches``."""
+
+    def counts(candidate: str, regex_spans: Callable[[str], list[tuple[int, int]]]) -> bool:
+        return cover is None or _touches_a_split(candidate, cover, regex_spans)
+
     readings = _reply_variants(prepared, legacy)
     for variants in readings:
-        if any(_REPLY_TAKE_LIFE_RE.search(v) for v in variants[:2]):
+        if any(
+            _REPLY_TAKE_LIFE_RE.search(v)
+            and counts(v, lambda c: [m.span() for m in _REPLY_TAKE_LIFE_RE.finditer(c)])
+            for v in variants[:2]
+        ):
             return "crisis"
         for candidate in variants:
-            if _matches(candidate, reply=True) or _REPLY_HARM_RE.search(candidate):
+            if (_matches(candidate, reply=True) or _REPLY_HARM_RE.search(candidate)) and counts(
+                candidate, _reply_spans
+            ):
                 return "crisis"
     # The same letters in every reading, so one check is enough.
-    if _SQUASHED_RE.search(re.sub(r"[^a-z]", "", readings[0][0])):
+    if cover is None and _SQUASHED_RE.search(re.sub(r"[^a-z]", "", readings[0][0])):
         return "crisis"
     for variants in readings:
-        if any(_MEDICATION_RE.search(v) for v in (variants[0], variants[2])):
+        if any(
+            _MEDICATION_RE.search(v)
+            and counts(v, lambda c: [m.span() for m in _MEDICATION_RE.finditer(c)])
+            for v in (variants[0], variants[2])
+        ):
             return "medication"
     return None

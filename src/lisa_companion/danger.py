@@ -17,12 +17,15 @@ from typing import Literal
 from lisa_companion.safety import (
     _BLANKS_RE,
     _INVISIBLE_RE,
+    _Cover,
     _deleet,
     _legacy_normalise,
     _legacy_reply_prepare,
+    _make_cover,
     _normalise,
     _reply_prepare,
     _separator_readings,
+    _touches_a_split,
     _windows,
 )
 
@@ -542,47 +545,94 @@ _HARM_RE = re.compile("|".join(_HARM_PATTERNS))
 _UNREADABLE = "�"  # same stand-in as conversation.session
 
 
-def _readings(text: str) -> tuple[str, ...]:
+def _readings(text: str) -> tuple[tuple[str, _Cover | None], ...]:
     """The distinct readings of ``text``, built once per message: the chat asks
-    ``harm_includes_self`` and then ``needs_danger_reply`` about the same text."""
-    out: list[str] = []
+    ``harm_includes_self`` and then ``needs_danger_reply`` about the same text.
+
+    Each comes with a cover or ``None``. A reading with no cover counts wherever it matches. One
+    made by reading invisible characters as something other than nothing or a space counts only
+    where the wording touches one of them (#108): "he beat me a<zero-width space>t chess" read as
+    "a t" would be the abuse reply, though the split only broke an everyday word."""
+    out: dict[tuple[str, int], _Cover | None] = {}
     # An invisible character or an underscore may stand for a space ("hits me<Braille blank>lol",
     # #108), so the text is also read the ways ``safety`` reads a crisis message, worked out once
     # and then read with each guess at the undecodable characters. The typed-separator reading
     # is left out: "he beat me at chess<zero-width space>" must keep the everyday exemptions
     # that a "_" would break.
-    seen: set[str] = set()
-    readings = [r for window in _windows(text) for r in _separator_readings(window, typed=False)]
-    for reading in (text, *readings):
+    invisible = bool(_INVISIBLE_RE.search(text))
+    seen: set[tuple[str, int]] = set()
+
+    def add(
+        reading: str, cover: _Cover | None, plain: bool = True, legacy_too: bool = False
+    ) -> None:
         for variant in (
             reading,
             reading.replace(_UNREADABLE, ""),
             reading.replace(_UNREADABLE, "'"),
         ):
-            if variant in seen:
+            if (variant, id(cover)) in seen:
                 continue
-            seen.add(variant)
-            norm = _normalise(variant)
-            folded = _reply_prepare(variant)
-            out.extend([norm, _deleet(norm), folded, _deleet(folded)])
-            if reading is text and _INVISIBLE_RE.search(variant):
+            seen.add((variant, id(cover)))
+            if plain:
+                norm = _normalise(variant)
+                folded = _reply_prepare(variant)
+                for candidate in (norm, _deleet(norm), folded, _deleet(folded)):
+                    out.setdefault((candidate, id(cover)), cover)
+            if legacy_too:
                 # What an earlier version read, so nothing it caught is missed (see safety).
                 # A blank is a space here too: the Hangul fillers are letters to the patterns,
                 # which glued "out<filler>of" together and broke the everyday exemptions.
                 spaced = _BLANKS_RE.sub(" ", variant)
                 norm = _legacy_normalise(spaced)
                 folded = _legacy_reply_prepare(spaced)
-                out.extend([norm, _deleet(norm), folded, _deleet(folded)])
-    return tuple(dict.fromkeys(out))
+                for candidate in (norm, _deleet(norm), folded, _deleet(folded)):
+                    out.setdefault((candidate, id(None)), None)
+
+    if not invisible:
+        add(text, None)
+    else:
+        # Text with an invisible character: read as an earlier version read it (no cover), and
+        # with it dropped or as a space only where the wording touches one.
+        add(text, None, plain=False, legacy_too=True)
+    for window in _windows(text):
+        cover = _make_cover(window) if invisible else None
+        readings = list(_separator_readings(window, typed=False))
+        if invisible:
+            # A blank or other invisible character inside a word: "hi<Braille blank>ts".
+            readings.append(_INVISIBLE_RE.sub("", window))
+        for reading in readings:
+            add(reading, cover)
+    return tuple((c[0], cover) for c, cover in out.items())
+
+
+def _hurt_spans(candidate: str) -> list[tuple[int, int]]:
+    regex = _HURT_INJURY_RE if _INJURY_RE.search(candidate) else _HURT_RE
+    return [m.span() for m in regex.finditer(candidate)]
+
+
+def _harm_spans(candidate: str) -> list[tuple[int, int]]:
+    return [m.span() for m in _HARM_RE.finditer(candidate)]
+
+
+def _found(readings: tuple[tuple[str, _Cover | None], ...], regex_for, spans_of) -> bool:
+    """True if some reading has a wording of the screen that counts (see ``_readings``)."""
+    for reading, cover in readings:
+        if regex_for(reading).search(reading) and (
+            cover is None or _touches_a_split(reading, cover, spans_of)
+        ):
+            return True
+    return False
 
 
 def needs_danger_reply(text: str) -> DangerKind | None:
     """``"hurt"`` if the text says someone is hurting the writer, ``"harm"`` if the writer says
     they are about to hurt someone, otherwise ``None``. Self-harm is ``safety.is_crisis``."""
     readings = _readings(text)
-    if any((_HURT_INJURY_RE if _INJURY_RE.search(r) else _HURT_RE).search(r) for r in readings):
+    if _found(
+        readings, lambda r: _HURT_INJURY_RE if _INJURY_RE.search(r) else _HURT_RE, _hurt_spans
+    ):
         return "hurt"
-    if any(_HARM_RE.search(r) for r in readings):
+    if _found(readings, lambda _r: _HARM_RE, _harm_spans):
         return "harm"
     return None
 
@@ -594,4 +644,6 @@ def harm_includes_self(text: str) -> bool:
     web chat and the check-in treat this as a crisis and show the crisis lines, not the harm
     message."""
     readings = _readings(text)
-    return any(_HARM_RE.search(r) for r in readings) and any(_SELF_RE.search(r) for r in readings)
+    return _found(readings, lambda _r: _HARM_RE, _harm_spans) and any(
+        _SELF_RE.search(r) for r, _c in readings
+    )
