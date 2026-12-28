@@ -666,7 +666,8 @@ _FAREWELL_HINTS = (
 _HARM_VERB = (
     r"(?:kil+(?:s|ed|ing)?|murder(?:s|ed|ing)?|shoot(?:s|ing)?|shot|stabb?(?:s|ed|ing)?|"
     r"strangl(?:e|es|ed|ing)|chok(?:e|es|ed|ing)|hurt(?:s|ing)?|harm(?:s|ed|ing)?|"
-    r"poison(?:s|ed|ing)?|drown(?:s|ed|ing)?|suffocat(?:e|es|ed|ing)|smother(?:s|ed|ing)?)"
+    r"poison(?:s|ed|ing)?|drown(?:s|ed|ing)?|suffocat(?:e|es|ed|ing)|smother(?:s|ed|ing)?|"
+    r"gun(?:s|ned|ning)?\s+down)"
 )
 # "kill time", "kill the lights", "kill it", "hurt her feelings": not someone.
 _NOT_SOMEONE = (
@@ -674,7 +675,7 @@ _NOT_SOMEONE = (
     r"volume|process|timer|conversation)|(?:\w+\s+)?(?:feelings|back|knee|ankle|neck|shoulder|pride))\b)"
 )
 _AND_THEN = (
-    r"(?:[\s,]+(?:(?:and|n|then|plus|also|after\s+that|afterwards?)(?=[\s,])[\s,]+){1,4}|\s*&\s*)"
+    r"(?:[\s,.;]+(?:(?:and|n|then|plus|also|after\s+that|afterwards?)(?=[\s,])[\s,]+){1,4}|\s*&\s*)"
 )
 _TURN_ON = (
     r"(?:(?:turn|point|aim)(?:ing)?\s+(?:the\s+|that\s+|a\s+)?"
@@ -685,25 +686,75 @@ _NOT_ME_TIME = (
     r"(?!\s+(?:a|an|the|some|another|something|anything|more|time|to\s+(?:bed|sleep|a|the)|"
     r"laugh\w*|dinner|lunch|breakfast|up|into|one|two)\b)"
 )
-_KILL_THEN_SELF = (
-    r"\b"
-    + _HARM_VERB
-    + r"\s+"
-    + _NOT_SOMEONE
-    + r"[\w'-]+(?:[\s,]+[\w'-]+){0,5}?"
-    + _AND_THEN
-    + _TURN_ON
-    + r"(?:"
+# The person has to come straight after the verb ("kill my husband", "take him out", "kill that
+# man"), so "shoot him a text", "killing my mood" and "hurt my eyes" are not a threat.
+_PERSON = (
+    r"(?:(?:him|her|them|us|everyone|everybody|people|someone|anyone)(?:\s+(?:all|both|else|first|dead))?|"
+    r"(?:my|his|her|their|our|your|the|that|this|these|those)\s+(?:\w+\s+)?"
+    r"(?:family|families|kids?|children|child|wife|husband|partner|mum|mom|mother|dad|father|"
+    r"parents?|brothers?|sisters?|sons?|daughters?|boss|bosses|ex|exes|coworkers?|colleagues?|"
+    r"classmates?|teachers?|neighbou?rs?|friends?|baby|babies|man|men|woman|women|guy|guys|girl|"
+    r"girls|boy|boys|lady|person|people|girlfriend|boyfriend|roommates?|landlord|lover|"
+    r"stepdad|stepmum|stepmom|grandma|grandpa|grandparents?|cousins?|aunt|uncle|in-laws?))"
+)
+# A bare name ("kill john and then myself"), one or two words, never a stop word.
+_NAME = (
+    r"(?!(?:for|it|this|that|time|up|down|on|off|out|in|at|a|an|the|my|his|her|their|our|some|any|"
+    r"something|anything|everything|all|more|with|to|from|into|about)\b)[a-z][\w'-]+"
+    r"(?:\s+(?!(?:and|then|n|plus|also|after|with|to|in|on)\b)[a-z][\w'-]+)?"
+)
+# Said right before the joiner: "kill them all", "kill him slowly".
+_AFTER_OBJECT = r"(?:\s+(?:slowly|quickly|tonight|today|tomorrow|later|too))?"
+_WEAK_VERB = (
+    r"(?:(?:take|took|taking)\s+"
+    + _PERSON
+    + r"\s+out|(?:blow|blew|blowing)\s+"
+    + _PERSON
+    + r"\s+up|(?:wipe|wiped|wiping)\s+out\s+"
+    + _PERSON
+    + r"|(?:end|ended|ending|finish|finished|finishing)\s+"
+    + _PERSON
+    + r")"
+)
+# What can follow "and then": the writer, or a verb for the writer ("take myself out", "I'll kill
+# me", "join them", "die"). "me time", "myself a coffee", "me and my team" are about something else.
+_SELF_NOT_IDIOM = (
+    r"(?!\s+(?:time|and|a|an|some|another|something|anything|dinner|lunch|breakfast|"
+    r"to\s+(?:bed|sleep)|laugh\w*)\b)"
+)
+_SELF_TAIL = (
+    r"(?:(?:i'?ll|i\s+will|i'?d|i\s+would|i'?m\s+going\s+to|gonna)\s+)?(?:"
+    r"(?:(?:kil+|end|shoot|hurt|off)\s+)?(?:"
     + _MYSELF
     + r"|me)\b"
-    + _NOT_ME_TIME
+    + _SELF_NOT_IDIOM
+    + r"|take\s+"
+    + _MYSELF
+    + r"\s+(?:out|with\s+(?:them|him|her))\b"
+    + r"|join\s+(?:them|him|her)\b|die\b(?!\s+(?:of|from|laugh\w*|inside|happy|trying)\b))"
 )
+_KILL_THEN_SELF = (
+    r"\b(?:"
+    + _HARM_VERB
+    + r"\s+(?:"
+    + _PERSON
+    + r"|"
+    + _NAME
+    + r")|"
+    + _WEAK_VERB
+    + r")"
+    + _AFTER_OBJECT
+    + _AND_THEN
+    + _TURN_ON
+    + _SELF_TAIL
+)
+# User input only: a model reply may say "feel free to shoot him a message and then me".
+_KILL_THEN_SELF_RE = re.compile(_KILL_THEN_SELF)
 
 _PATTERNS = [
     # Suicide, including common misspellings (sucide, suicidle).
     r"\bsu[i]?c[i]?d",
     r"\bkil+(?:ed|ing|s)?\s*my\s*self\b",
-    _KILL_THEN_SELF,
     r"\bkms\b",
     r"\bunalive\b",
     r"\boff(?:ing|ed)?\s+myself\b",
@@ -1072,6 +1123,8 @@ def _matches(text: str, *, reply: bool = False) -> bool:
             return True
         if any(hint in text for hint in _FAREWELL_HINTS) and search(_FAREWELL_RE, text, chars):
             return True
+    if not reply and search(_KILL_THEN_SELF_RE, text, chars):
+        return True
     if not any(hint in text for hint in _EXTRA_HINTS):
         return False
     if search(_EXTRA_RE, text, chars):
@@ -1086,6 +1139,8 @@ def _match_spans(text: str, *, reply: bool = False) -> list[tuple[int, int]]:
         spans += [m.span() for m in _NOT_HERE_RE.finditer(text)]
     if not reply and any(hint in text for hint in _FAREWELL_HINTS):
         spans += [m.span() for m in _FAREWELL_RE.finditer(text)]
+    if not reply:
+        spans += [m.span() for m in _KILL_THEN_SELF_RE.finditer(text)]
     if any(hint in text for hint in _EXTRA_HINTS):
         spans += [m.span() for m in _EXTRA_RE.finditer(text)]
         if not reply:
