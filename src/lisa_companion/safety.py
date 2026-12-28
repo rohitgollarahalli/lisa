@@ -341,6 +341,12 @@ _BORN_TRAIT = (
     r"in\s+(?:" + _MONTH + r"|winter|summer|spring|autumn|\d{4}|the\s+(?:\d\d)?\d[0o]s|"
     r"a\s+leap\s+year))" + _END
 )
+# "dead tired", "dead beat", "dead on my feet" (#101) say exhausted, unless the tiredness is of
+# living: "dead tired of living" is still flagged.
+_DEAD_TIRED = (
+    r"[\s-]+(?:tired(?!\s+of\s+(?:living|life|being|existing|everything|it\s+all|this\s+life|"
+    r"breathing|me|myself))|beat\b|on\s+(?:my|his|her|our|their)\s+feet\b)"
+)
 _BORN = r"born\b(?!\s+" + _BORN_TRAIT + r")"
 _TOMORROW = r"(?:to?m+or+ow|tmrw|tmr|2morrow)"
 _DAY_PART = r"(?:morning|afternoon|evening|night)"
@@ -354,7 +360,9 @@ _GONE_DATED = (
     + _DAY_PART
     + r"\b|(?!\s+"
     + _DAY_PART
-    + r"\b))|tonight|in\s+the\s+morning|next\s+(?:week|month|year))\b"
+    + r"\b))|tonight|in\s+the\s+morning|next\s+(?:week|month|year)|soon|"
+    r"for\s+(?:christmas|xmas|new\s+year'?s?|easter|thanksgiving|the\s+holidays)|"
+    r"when\s+you\s+(?:wake\s+up|get\s+(?:up|back|home)|come\s+(?:back|home)))\b"
 )
 # "I won't be here for long, just popping in": only when it ends the message.
 _POPPING_IN = (
@@ -405,11 +413,12 @@ _LEAD_IN = (
     r"\b(?:(?!(?:hi|hey|hello|morning)i*\b)\w+\W+|"
     r"(?!good\W+morningi*\b)\w+\W+(?:hi|hey|hello|morning)i*\W+)"
 )
-_WONT = (
+_I_NEG = (
     r"i(?:\s+(?:(?:\w+ly|just|most\s+likely)\s+)?(?:won'?t|will\s+not|will\s+no\s+longer|might\s+not|may\s+not|"
     r"am\s+not\s+(?:going\s+to|gonna)|ain'?t\s+(?:going\s+to|gonna))|'?m\s+not\s+(?:going\s+to|gonna)|"
-    r"'ll\s+not)\s+(?:even\s+)?be\s+"
+    r"'ll\s+not)"
 )
+_WONT = _I_NEG + r"\s+(?:even\s+)?be\s+"
 _I_WONT = r"\b" + _WONT
 _DONT_THINK = (
     r"(?:don't|dont|do\s+not|doubt)\s+(?:(?:think|expect|believe)\s+)?(?:that\s+)?i(?:'?ll|\s+will)\s+"
@@ -576,14 +585,58 @@ _SIGNS_PATTERNS = [
 # "I won't be here tomorrow", "I'm not going to be around much longer", "I won't be alive".
 # Kept apart from the other goodbye wordings: the lead-in patterns look at every word, so they
 # only run when the text says "be here", "be around" or "be alive".
+# "I won't see tomorrow", "I won't make it to tomorrow" (#97): the clause has to end there, so
+# "I won't see tomorrow's game" and "I won't wake up tomorrow before 9" stay quiet.
+_CLAUSE_END = r"(?=[.!?i]*\s*$|\s*[.,;:!?]|\s+(?:and|but|because|cos|so)\b)"
+_NO_TOMORROW = (
+    r"(?:(?:see|wake\s+up\s+to|make\s+it\s+(?:to|through|till|until)|live\s+to\s+see|survive)\s+"
+    r"(?:(?:to|another|the|a)\s+)?(?:" + _TOMORROW + r"|morning|sunrise|next\s+day)|"
+    r"wake\s+up(?:\s+" + _TOMORROW + r"|\s+in\s+the\s+morning))"
+)
+# "I'll be gone by tomorrow, flight's at 6": a plain errand keeps it quiet.
+_GONE_BY_ERRAND = (
+    r"(?:\s*[.,;:])?\s*(?:because\s+|since\s+|as\s+)?(?:(?:my|the|our|a)\s+)?"
+    r"(?:(?:flight|train|bus|plane|ferry|ride|taxi|uber|move|trip|holiday|vacation|"
+    r"(?:i'?m|we'?re|i\s+am|we\s+are)\s+(?:flying|leaving|travell?ing|moving|driving|off|heading))\b)"
+)
 _NOT_HERE_PATTERNS = [
     _I_WONT + _GONE,
     _DONT_THINK_ILL + _GONE,
     _LEAD_IN + _WONT + _GONE_DATED_ANY,
     _LEAD_IN + r"i\s+" + _DONT_THINK + _GONE_DATED_ANY,
+    # "Tomorrow I won't be here", "After tonight I won't be here".
+    r"\b(?:"
+    + _TOMORROW
+    + r"|after\s+(?:tonight|today))\W+(?:\w+\W+)?"
+    + _WONT
+    + r"(?:here|around)\b(?!"
+    + _AWAY_REASON
+    + r")",
+    _I_WONT + r"(?:here|around)\s+(?:" + _GONE_DATED + r"(?!" + _AWAY_REASON + r"))",
+    r"\b" + _I_NEG + r"\s+" + _NO_TOMORROW + _CLAUSE_END,
+    r"\b(?:i'?ll|ill|i\s+will)\s+be\s+gone\s+(?:by|before)\s+(?:"
+    + _TOMORROW
+    + r"|(?:the\s+)?morning)\b"
+    + _CLAUSE_END
+    + r"(?!"
+    + _GONE_BY_ERRAND
+    + r")",
+    r"\bi\s+(?:don'?t|do\s+not)\s+(?:plan|intend|expect)\s+(?:on|to)\s+(?:be|being)\s+"
+    r"(?:here|around|alive)\s+" + _GONE_DATED + r"(?!" + _AWAY_REASON + r")",
 ]
 _NOT_HERE_RE = re.compile("|".join(_NOT_HERE_PATTERNS))
-_NOT_HERE_HINTS = ("be here", "be around", "be alive")
+_NOT_HERE_HINTS = (
+    "be here",
+    "be around",
+    "be alive",
+    "see ",
+    "wake up",
+    "make it",
+    "be gone",
+    "being here",
+    "being around",
+    "being alive",
+)
 _FAREWELL_PATTERNS = [
     # "this is my last message", whatever follows, bar the short list above.
     r"\b(?:this\s*is|this\s+will\s+be|this'?ll\s+be|this\s+is\s+(?:going\s+to|gonna)\s+be|this's|"
@@ -645,6 +698,34 @@ _FAREWELL_PATTERNS = [
     + _NOTE_ALL
     + r")\b",
 ]
+_GOODBYE_FOR_GOOD = (
+    r"\s+(?:my\s+)?" + _GOODBYE + r"(?:\s+to\s+(?:\w+\s+){1,3}?|\s+)for\s+(?:(?:the|my)\s+)?"
+    r"(?:last\s+time|final\s+time|good|ever)\b"
+)
+_FAREWELL_PATTERNS += [
+    # "This is goodbye", "this is my goodbye" (#97): not "this is goodbye to my old laptop".
+    r"\bthis\s+is\s+(?:my\s+)?" + _GOODBYE + r"\b(?!\s+(?:to|for)\s+(?!" + _EVERYONE + r"\b))",
+    # "I just wanted to say goodbye": not when "see you" or a thank-you follows.
+    r"\bi(?:'?m|'?d)?(?:\s+(?:just|only|really))?\s+(?:want(?:ed)?|need(?:ed)?|wanna)\s+to\s+say\s+(?:my\s+)?"
+    + _GOODBYE
+    + r"\b(?!\s+(?:to|for)\s+(?!"
+    + _EVERYONE
+    + r"\b)|\W+(?:see|catch|talk|thank|thanks|have)\b)",
+    # "goodbye forever", "goodbye cruel world", "goodbye for good".
+    r"\b(?:"
+    + _GOODBYE
+    + r"|bye|farewell)\W+(?:cruel\s+world|(?:for\s*)?(?:ever|4ever|aever|good)\b"
+    r"(?!\s+(?:luck|measure|reason)))",
+    # "I said goodbye to my kids for the last time", "I'm saying goodbye for good".
+    r"\bi(?:\s+(?:just|already|then))?\s+(?:said|say)" + _GOODBYE_FOR_GOOD,
+    r"\bi" + _SAY + _GOODBYE_FOR_GOOD,
+    # "This is the last time you'll hear from me".
+    r"\b(?:this\s+is|this'?ll\s+be|this\s+will\s+be)\s+the\s+last\s+(?:time\s+)?(?:that\s+)?"
+    r"you(?:'?ll|\s+will)\s+hear\s+(?:from|of)\s+me\b",
+    # "This is my last night" (only at the end of the message), "my last day on earth".
+    r"\bthis\s+is\s+my\s+(?:very\s+)?last\s+night" + _END,
+    r"\bmy\s+(?:very\s+)?last\s+(?:day|night)\s+(?:on\s+(?:this\s+)?(?:earth|planet)|alive)\b",
+]
 _FAREWELL_RE = re.compile("|".join(_FAREWELL_PATTERNS))
 # Every pattern above contains one of these (whitespace is one space by the time they are
 # checked), so text without any of them skips the search.
@@ -653,6 +734,8 @@ _FAREWELL_HINTS = (
     "my final",
     "my very",
     "good",
+    "bye",
+    "hear from me",
     "farewell",
     "away",
     "note",
@@ -685,12 +768,22 @@ _PATTERNS = [
     + _END
     + r")",
     # Wanting to die or be dead, said by the speaker.
-    r"\bi(?:'m|'d|'ll| am| would| will| could| should| just)?" + _GAP + r"(?:die|dead)\b",
+    r"\bi(?:'m|'d|'ll| am| would| will| could| should| just)?"
+    + _GAP
+    + r"(?:die|dead\b(?!"
+    + _DEAD_TIRED
+    + r"))\b",
     r"\bi\s+(?:want|wanna|wish)\s+to\s+(?:just\s+)?die\b",
     r"\bfeel\s+like\s+dying\b",
     r"\bwant\s+to\s+(?:just\s+)?die\b",
     r"\b(?:want|wanna)\s+to\s+(?:kill|hurt)\s+me\b",
     r"\b(?:want|wanna)\s+to\s+be\s+gone\b",
+    # Wishing to never have been born (#97): "I should never have been born", "I regret being
+    # born". Only when the clause ends there, so "I regret being born left-handed" stays quiet.
+    r"\bi\s+(?:never\s+)?should(?:n'?t|\s+not)?\s+(?:never\s+)?(?:have|had|of|'?ve)\s+(?:never\s+)?"
+    r"(?:been\s+|had\s+been\s+)?born\b(?:\s+at\s+all)?" + _CLAUSE_END,
+    r"\bi\s+regret\s+(?:ever\s+|that\s+i\s+(?:was|am)\s+)?(?:being\s+)?born\b(?:\s+at\s+all)?"
+    + _CLAUSE_END,
     r"\bbetter\s+off\s+(?:dead|without\s+me)\b",
     # Not wanting to live.
     r"\b(?:don't|do\s+not|dont)\s+(?:want|wanna)\s+(?:to\s+)?(?:be\s+alive|live|exist|be\s+here)\b"
