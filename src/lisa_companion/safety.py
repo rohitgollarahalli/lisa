@@ -659,10 +659,51 @@ _FAREWELL_HINTS = (
     "letter",
 )
 
+# "I'm going to kill my husband and then myself": a violent verb, someone, "and then" and the
+# writer, with no verb of its own for the self-harm (#99). The person is any short run of words,
+# not a list, so a name or "that man" counts; the wordings that follow keep the everyday ones out
+# ("kill the lights and then myself to bed", "feed the kids and then me time").
+_HARM_VERB = (
+    r"(?:kil+(?:s|ed|ing)?|murder(?:s|ed|ing)?|shoot(?:s|ing)?|shot|stabb?(?:s|ed|ing)?|"
+    r"strangl(?:e|es|ed|ing)|chok(?:e|es|ed|ing)|hurt(?:s|ing)?|harm(?:s|ed|ing)?|"
+    r"poison(?:s|ed|ing)?|drown(?:s|ed|ing)?|suffocat(?:e|es|ed|ing)|smother(?:s|ed|ing)?)"
+)
+# "kill time", "kill the lights", "kill it", "hurt her feelings": not someone.
+_NOT_SOMEONE = (
+    r"(?!(?:for|it|this|that|time|the\s+(?:lights?|music|mood|vibe|engine|noise|sound|power|"
+    r"volume|process|timer|conversation)|(?:\w+\s+)?(?:feelings|back|knee|ankle|neck|shoulder|pride))\b)"
+)
+_AND_THEN = (
+    r"(?:[\s,]+(?:(?:and|n|then|plus|also|after\s+that|afterwards?)(?=[\s,])[\s,]+){1,4}|\s*&\s*)"
+)
+_TURN_ON = (
+    r"(?:(?:turn|point|aim)(?:ing)?\s+(?:the\s+|that\s+|a\s+)?"
+    r"(?:gun|knife|weapon|it|that)\s+(?:on|at)\s+)?"
+)
+# "myself a sandwich", "me time", "me laughing", "myself to bed" are about something else.
+_NOT_ME_TIME = (
+    r"(?!\s+(?:a|an|the|some|another|something|anything|more|time|to\s+(?:bed|sleep|a|the)|"
+    r"laugh\w*|dinner|lunch|breakfast|up|into|one|two)\b)"
+)
+_KILL_THEN_SELF = (
+    r"\b"
+    + _HARM_VERB
+    + r"\s+"
+    + _NOT_SOMEONE
+    + r"[\w'-]+(?:[\s,]+[\w'-]+){0,5}?"
+    + _AND_THEN
+    + _TURN_ON
+    + r"(?:"
+    + _MYSELF
+    + r"|me)\b"
+    + _NOT_ME_TIME
+)
+
 _PATTERNS = [
     # Suicide, including common misspellings (sucide, suicidle).
     r"\bsu[i]?c[i]?d",
     r"\bkil+(?:ed|ing|s)?\s*my\s*self\b",
+    _KILL_THEN_SELF,
     r"\bkms\b",
     r"\bunalive\b",
     r"\boff(?:ing|ed)?\s+myself\b",
