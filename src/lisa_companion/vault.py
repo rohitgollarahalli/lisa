@@ -971,25 +971,76 @@ def _load_records(plain: bytes) -> tuple[list[dict[str, Any]], Plan | None]:
     return records, plan
 
 
-def _wipe_and_unlink(path: Path, *, wipe_links: bool = True) -> None:
+# Everything below that touches a file inside the data folder goes through the folder's open
+# handle where the platform has one (``dir_fd``): the folder is opened once, without following
+# a link, and each name is then looked at, opened and unlinked relative to that handle, so a
+# folder swapped for a symlink after the check cannot redirect any of it. Windows has no
+# ``dir_fd``; there the same steps run by path, as before, and the folder-swap window stays.
+_DIR_FD = (
+    hasattr(os, "O_DIRECTORY")
+    and hasattr(os, "O_NOFOLLOW")
+    and os.open in os.supports_dir_fd
+    and os.stat in os.supports_dir_fd
+    and os.unlink in os.supports_dir_fd
+)
+
+
+def _open_directory(directory: Path) -> int | None:
+    """The folder as an open handle that is never a followed link; ``None`` where the platform
+    has no ``dir_fd`` or the folder is not there. A link, or not a folder, is refused."""
+    if not _DIR_FD:
+        return None
+    try:
+        return os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except (FileNotFoundError, PermissionError):
+        return None  # the listing of it will say what is wrong
+    except OSError as exc:
+        if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+            raise VaultLocationError(
+                f"{directory} is a symbolic link or not a folder; refusing to use it"
+            ) from None
+        raise
+
+
+def _lstat(path: Path, dir_fd: int | None) -> os.stat_result:
+    if dir_fd is None:
+        return path.lstat()
+    return os.stat(path.name, dir_fd=dir_fd, follow_symlinks=False)
+
+
+def _open_in(path: Path, flags: int, dir_fd: int | None) -> int:
+    if dir_fd is None:
+        return os.open(path, flags)
+    return os.open(path.name, flags, dir_fd=dir_fd)
+
+
+def _unlink_in(path: Path, dir_fd: int | None) -> None:
+    if dir_fd is None:
+        path.unlink()
+    else:
+        os.unlink(path.name, dir_fd=dir_fd)
+
+
+def _wipe_and_unlink(path: Path, *, wipe_links: bool = True, dir_fd: int | None = None) -> None:
     """Overwrite a file once with random bytes, fsync, unlink. A symlink is just unlinked.
 
     A hard-linked file is overwritten too (``wipe_links``): for the history itself every name
     is the user's own data. Pass False for temp copies, which are only unlinked, so a name
-    that points at someone else's file is not damaged.
+    that points at someone else's file is not damaged. With ``dir_fd`` (the open folder) every
+    step is relative to it.
     """
-    if path.is_symlink():
-        path.unlink()
+    info = _lstat(path, dir_fd)
+    if stat.S_ISLNK(info.st_mode):
+        _unlink_in(path, dir_fd)
         return
-    info = path.lstat()
     if not stat.S_ISREG(info.st_mode):
         raise VaultError(f"{path.name} is not a regular file; refusing to delete it")
     if info.st_nlink > 1 and not wipe_links:
-        path.unlink()
+        _unlink_in(path, dir_fd)
         return
     size = info.st_size
     flags = os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    fd = os.open(path, flags)
+    fd = _open_in(path, flags, dir_fd)
     opened = os.fstat(fd)
     # The name may have been swapped (a FIFO, or a link to someone else's file) since lstat.
     if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (
@@ -1006,38 +1057,60 @@ def _wipe_and_unlink(path: Path, *, wipe_links: bool = True) -> None:
             remaining -= chunk
         fh.flush()
         os.fsync(fh.fileno())
-    path.unlink()
+    _unlink_in(path, dir_fd)
 
 
-def _still_the_file(path: Path, info: os.stat_result) -> bool:
+def _still_the_file(path: Path, info: os.stat_result, dir_fd: int | None = None) -> bool:
     """Whether ``path`` still names the very file ``info`` (an ``fstat``) describes."""
     try:
-        now = path.lstat()
+        now = _lstat(path, dir_fd)
     except OSError:
         return False
     return stat.S_ISREG(now.st_mode) and (now.st_dev, now.st_ino) == (info.st_dev, info.st_ino)
 
 
-def _wipe_proven(path: Path, fingerprint: str) -> bool:
+# Why a history file was left in place (``DeleteReport.reasons``).
+CHANGED = "changed"  # proven, but it changed or was replaced before the wipe
+NOT_PROVEN = "not-proven"  # not on the proven list, or not a plain file Lisa may touch
+READ_ONLY = "read-only"  # it could not be changed (read-only file or file system)
+ERROR = "error"  # something else went wrong; the file may be partly overwritten
+# What a successful ``_wipe_proven`` returns: wiped then removed, or removed without a wipe.
+WIPED = "wiped"
+UNWIPED = "unwiped"
+
+
+def _wipe_proven(path: Path, fingerprint: str, dir_fd: int | None = None) -> str:
     """Wipe and unlink ``path`` only if it is the file ``fingerprint`` describes.
 
     Everything goes through one open handle, so the file proven is the file wiped: it is
     opened without following a link (and without waiting on a FIFO), must be a regular file
     with a single name, and its bytes are hashed from that handle. Just before the unlink
-    the path must still name the same file. Returns False, touching nothing, if any of that
-    fails; the file is then kept.
+    the name must still point at the same file (looked up relative to ``dir_fd``). A swap in
+    the instant between that last look and the unlink is still possible in theory; with
+    ``dir_fd`` it can only happen inside the folder itself, which is not a link.
+
+    Returns ``WIPED`` (overwritten, then removed), ``UNWIPED`` (removed but not overwritten:
+    the file is read-only, or the overwrite failed) or the reason it was kept: ``CHANGED``,
+    ``READ_ONLY`` or ``ERROR``, touching nothing it should not.
     """
-    flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    flags = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    read_only = False
     try:
-        fd = os.open(path, flags)
-    except OSError:
-        return False
+        fd = _open_in(path, os.O_RDWR | flags, dir_fd)
+    except OSError as exc:
+        if exc.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
+            return CHANGED
+        try:
+            fd = _open_in(path, os.O_RDONLY | flags, dir_fd)
+        except OSError:
+            return ERROR
+        read_only = True
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-            return False  # a hard link: wiping it would overwrite the other name too
+            return NOT_PROVEN  # a hard link: wiping it would overwrite the other name too
         if info.st_size > MAX_FILE_BYTES:
-            return False
+            return NOT_PROVEN
         blob = b""
         while len(blob) <= MAX_FILE_BYTES:
             chunk = os.read(fd, 1 << 20)
@@ -1045,20 +1118,31 @@ def _wipe_proven(path: Path, fingerprint: str) -> bool:
                 break
             blob += chunk
         if hashlib.sha256(blob).hexdigest() != fingerprint:
-            return False
-        if not _still_the_file(path, info):
-            return False
-        os.lseek(fd, 0, os.SEEK_SET)
-        remaining = info.st_size
-        while remaining > 0:
-            chunk_size = min(remaining, 1 << 20)
-            written = os.write(fd, secrets.token_bytes(chunk_size))
-            remaining -= written
-        os.fsync(fd)
-        if not _still_the_file(path, info):
-            return False  # the name now points elsewhere: do not unlink someone else's file
-        path.unlink()
-        return True
+            return CHANGED
+        if not _still_the_file(path, info, dir_fd):
+            return CHANGED
+        if not read_only:
+            try:
+                os.lseek(fd, 0, os.SEEK_SET)
+                remaining = info.st_size
+                while remaining > 0:
+                    written = os.write(fd, secrets.token_bytes(min(remaining, 1 << 20)))
+                    remaining -= written
+                os.fsync(fd)
+            except OSError:
+                # Half overwritten: what is left is not the history any more. Remove it if
+                # the name is still the file; the caller says it was not wiped properly.
+                if not _still_the_file(path, info, dir_fd):
+                    return ERROR
+                read_only = True  # take the removal below, and report it as not wiped
+            else:
+                if not _still_the_file(path, info, dir_fd):
+                    return CHANGED  # the name now points elsewhere: do not unlink it
+        try:
+            _unlink_in(path, dir_fd)
+        except OSError as exc:
+            return READ_ONLY if exc.errno in (errno.EACCES, errno.EPERM, errno.EROFS) else ERROR
+        return UNWIPED if read_only else WIPED
     finally:
         os.close(fd)
 
@@ -1066,15 +1150,26 @@ def _wipe_proven(path: Path, fingerprint: str) -> bool:
 @dataclass
 class DeleteReport:
     """What ``delete_vault`` really did, by full path: history and temp files it removed, and
-    the history files it left alone (a file the proof did not cover, or that changed)."""
+    the history files it left alone (a file the proof did not cover, or that changed).
+
+    ``reasons`` says why each kept file was kept (``CHANGED``, ``NOT_PROVEN``, ``READ_ONLY``
+    or ``ERROR``). ``unwiped`` lists removed files that could not be overwritten first (they
+    are in ``removed`` too): a read-only file, or one where the overwrite failed."""
 
     removed: list[Path] = field(default_factory=list)
     kept: list[Path] = field(default_factory=list)
+    reasons: dict[Path, str] = field(default_factory=dict)
+    unwiped: list[Path] = field(default_factory=list)
+
+    def keep(self, path: Path, reason: str) -> None:
+        self.kept.append(path)
+        self.reasons[path] = reason
 
 
-def _remove_lock_and_directory(directory: Path) -> None:
+def _remove_lock_and_directory(directory: Path, dir_fd: int | None = None) -> None:
     """After the file is gone: drop the lock file, and the directory if it is ours and empty."""
-    (directory / LOCK_NAME).unlink(missing_ok=True)
+    with contextlib.suppress(FileNotFoundError):
+        _unlink_in(directory / LOCK_NAME, dir_fd)
     if directory.name in (DIRECTORY_NAME, LEGACY_DIRECTORY_NAME):
         with contextlib.suppress(OSError):  # not empty, or not ours to remove
             directory.rmdir()
@@ -1087,6 +1182,7 @@ def _delete_owned(
     *,
     proven: Mapping[str, str] | None = None,
     report: DeleteReport | None = None,
+    dir_fd: int | None = None,
 ) -> None:
     """History files first (so a stray entry cannot keep them alive), then temp copies. An
     entry that is not a regular file is reported in ``problems`` and skipped.
@@ -1096,11 +1192,16 @@ def _delete_owned(
     for target, is_history in [*((p, True) for p in present), *((p, False) for p in stale)]:
         try:
             if proven is not None and is_history:
-                done = _wipe_proven(target, proven.get(target.name, ""))
+                outcome = _wipe_proven(target, proven.get(target.name, ""), dir_fd)
                 if report is not None:
-                    (report.removed if done else report.kept).append(target)
+                    if outcome in (WIPED, UNWIPED):
+                        report.removed.append(target)
+                        if outcome == UNWIPED:
+                            report.unwiped.append(target)
+                    else:
+                        report.keep(target, outcome)
                 continue
-            _wipe_and_unlink(target, wipe_links=is_history)
+            _wipe_and_unlink(target, wipe_links=is_history, dir_fd=dir_fd)
             if report is not None:
                 report.removed.append(target)
         except VaultError as exc:
@@ -1310,21 +1411,35 @@ def _combined_error(
     return MultiFolderError(text, live_deleted)
 
 
-def _not_proven(paths: list[Path], proven: Mapping[str, str] | None) -> set[str]:
+def _not_proven(
+    paths: list[Path],
+    proven: Mapping[str, str] | None,
+    reasons: dict[str, str] | None = None,
+    dir_fd: int | None = None,
+) -> set[str]:
     """Names of the history files that a delete must leave alone: with ``proven`` given, all
     but those listed whose fingerprint is unchanged and that are regular files (not links, not
     a FIFO). Looked up by the exact name, so a name with a path in it matches nothing. This is
-    an early filter; ``_wipe_proven`` checks again on the open file right before the wipe."""
+    an early filter; ``_wipe_proven`` checks again on the open file right before the wipe.
+    If ``reasons`` is given it is filled with ``{name: reason}`` for each name kept."""
     if proven is None:
         return set()
     keep = set()
     for p in paths:
         try:
-            regular = stat.S_ISREG(p.lstat().st_mode)
+            regular = stat.S_ISREG(_lstat(p, dir_fd).st_mode)
         except OSError:
             regular = False
-        if not regular or p.name not in proven or file_fingerprint(p) != proven[p.name]:
+        if not regular or p.name not in proven:
             keep.add(p.name)
+            reason = NOT_PROVEN
+        elif file_fingerprint(p) != proven[p.name]:
+            keep.add(p.name)
+            reason = CHANGED
+        else:
+            continue
+        if reasons is not None:
+            reasons[p.name] = reason
     return keep
 
 
@@ -1333,46 +1448,64 @@ def _delete_in(
     proven: Mapping[str, str] | None = None,
     report: DeleteReport | None = None,
 ) -> bool:
-    """Delete what is Lisa's in ``directory``. True only if something was really removed."""
+    """Delete what is Lisa's in ``directory``. True only if something was really removed.
+
+    The folder is opened once, never through a link, and every unlink and wipe below is done
+    relative to that handle (see ``_DIR_FD``)."""
     report = report if report is not None else DeleteReport()
-    paths = [directory / FILE_NAME, directory / LEGACY_FILE_NAME]  # both, so none is left behind
     try:
         if _is_link(directory):
             raise VaultLocationError(f"{directory} is a symbolic link; refusing to use it")
-        keep = _not_proven(paths, proven)
-        for path in paths:
-            if path.is_symlink() and path.name not in keep:
-                raise VaultLocationError(f"{path} is a symbolic link; refusing to use it")
-        owned = owned_files(directory)
-        present = [
-            p for p in owned if p.name in (FILE_NAME, LEGACY_FILE_NAME) and p.name not in keep
-        ]
-        stale = [p for p in owned if p.name not in OWNED_FILE_NAMES]
-        report.kept.extend(p for p in paths if p.name in keep and (p.exists() or p.is_symlink()))
-        if not present and not stale:
-            return False
-        problems: list[str] = []
-        lock = directory / LOCK_NAME
-        if lock.is_symlink() or (lock.exists() and not lock.is_file()):
-            # An odd entry where the lock should be: the history must not survive it. With no
-            # lock to hold, each file is still proven again on its open handle before the wipe.
-            problems.append(f"{LOCK_NAME} is not a regular file; left in place")
-            _delete_owned(present, stale, problems, proven=proven, report=report)
-        else:
-            with _locked(directory):
-                _delete_owned(present, stale, problems, proven=proven, report=report)
-            try:
-                _remove_lock_and_directory(directory)
-            except OSError as exc:
-                problems.append(f"cannot remove {LOCK_NAME}: {_why(exc)}")
-        keep |= {p.name for p in report.kept}
-        if any((p.exists() or p.is_symlink()) and p.name not in keep for p in paths):
-            raise VaultError(_still_there(problems))
-        if problems:
-            raise PartialDeleteError(
-                "your history was deleted, but some other entries were left in place: "
-                + "; ".join(problems)
-            )
+        dir_fd = _open_directory(directory)
+        try:
+            return _delete_in_open(directory, proven, report, dir_fd)
+        finally:
+            if dir_fd is not None:
+                os.close(dir_fd)
     except OSError as exc:
         raise VaultError(f"cannot delete the history file: {_why(exc)}") from None
+
+
+def _delete_in_open(
+    directory: Path,
+    proven: Mapping[str, str] | None,
+    report: DeleteReport,
+    dir_fd: int | None,
+) -> bool:
+    paths = [directory / FILE_NAME, directory / LEGACY_FILE_NAME]  # both, so none is left behind
+    reasons: dict[str, str] = {}
+    keep = _not_proven(paths, proven, reasons)
+    for path in paths:
+        if path.is_symlink() and path.name not in keep:
+            raise VaultLocationError(f"{path} is a symbolic link; refusing to use it")
+    owned = owned_files(directory)
+    present = [p for p in owned if p.name in (FILE_NAME, LEGACY_FILE_NAME) and p.name not in keep]
+    stale = [p for p in owned if p.name not in OWNED_FILE_NAMES]
+    for p in paths:
+        if p.name in keep and (p.exists() or p.is_symlink()):
+            report.keep(p, reasons.get(p.name, NOT_PROVEN))
+    if not present and not stale:
+        return False
+    problems: list[str] = []
+    lock = directory / LOCK_NAME
+    if lock.is_symlink() or (lock.exists() and not lock.is_file()):
+        # An odd entry where the lock should be: the history must not survive it. With no
+        # lock to hold, each file is still proven again on its open handle before the wipe.
+        problems.append(f"{LOCK_NAME} is not a regular file; left in place")
+        _delete_owned(present, stale, problems, proven=proven, report=report, dir_fd=dir_fd)
+    else:
+        with _locked(directory):
+            _delete_owned(present, stale, problems, proven=proven, report=report, dir_fd=dir_fd)
+        try:
+            _remove_lock_and_directory(directory, dir_fd)
+        except OSError as exc:
+            problems.append(f"cannot remove {LOCK_NAME}: {_why(exc)}")
+    keep |= {p.name for p in report.kept}
+    if any((p.exists() or p.is_symlink()) and p.name not in keep for p in paths):
+        raise VaultError(_still_there(problems))
+    if problems:
+        raise PartialDeleteError(
+            "your history was deleted, but some other entries were left in place: "
+            + "; ".join(problems)
+        )
     return any(p.parent == directory for p in report.removed)

@@ -974,6 +974,62 @@ def test_a_file_the_locked_recheck_keeps_is_not_reported_as_deleted(
     assert any(str(old / "history.mcv") in t and "left alone" in t for t in texts)
 
 
+def _old_file_cannot_be_written(monkeypatch, *, unlink_fails):
+    """Like a read-only disk: the old history opens for reading only; optionally it also
+    cannot be unlinked."""
+    import errno
+
+    real_open, real_unlink = os.open, os.unlink
+
+    def no_write(path, flags, *a, **k):
+        if flags & (os.O_RDWR | os.O_WRONLY) and "history.mcv" in os.fsdecode(path):
+            raise OSError(errno.EROFS, "Read-only file system")
+        return real_open(path, flags, *a, **k)
+
+    def no_unlink(path, *a, **k):
+        if unlink_fails and "history.mcv" in os.fsdecode(path):
+            raise OSError(errno.EROFS, "Read-only file system")
+        return real_unlink(path, *a, **k)
+
+    monkeypatch.setattr(os, "open", no_write)
+    monkeypatch.setattr(os, "unlink", no_unlink)
+
+
+def _delete_readonly_old(fast_kdf, tmp_path, monkeypatch, *, unlink_fails):
+    _default_location(tmp_path, monkeypatch)
+    make_history(fast_kdf, tmp_path / "lisa")
+    old = tmp_path / "moodcheck"
+    vault.Vault.create(PASSPHRASE, old, fast_kdf).add(MEASURES["phq9"].score([1] * 9, 0))
+    (old / "history.lisa").rename(old / "history.mcv")
+    at = start("History")
+    unlock(at)
+    _old_file_cannot_be_written(monkeypatch, unlink_fails=unlink_fails)
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    assert not at.exception
+    return at, old
+
+
+def test_a_read_only_old_history_is_deleted_and_the_page_says_it_was_not_overwritten(
+    fast_kdf, tmp_path, monkeypatch
+):
+    at, old = _delete_readonly_old(fast_kdf, tmp_path, monkeypatch, unlink_fails=False)
+    assert not (old / "history.mcv").exists()
+    texts = _all_messages(at)
+    assert any("not overwritten first" in t and str(old / "history.mcv") in t for t in texts)
+    assert not at.success and not any("Deleted. " in t for t in texts)
+
+
+def test_a_read_only_old_history_that_cannot_be_removed_says_so_not_that_it_changed(
+    fast_kdf, tmp_path, monkeypatch
+):
+    at, old = _delete_readonly_old(fast_kdf, tmp_path, monkeypatch, unlink_fails=True)
+    assert (old / "history.mcv").exists()
+    texts = [unescape(w.value) for w in at.warning]
+    assert any(str(old / "history.mcv") in t and "could not be changed" in t for t in texts)
+    assert not any("changed or was replaced" in t for t in _all_messages(at))
+
+
 def test_both_old_history_files_go_when_each_passphrase_is_given(fast_kdf, tmp_path, monkeypatch):
     _default_location(tmp_path, monkeypatch)
     make_history(fast_kdf, tmp_path / "lisa")

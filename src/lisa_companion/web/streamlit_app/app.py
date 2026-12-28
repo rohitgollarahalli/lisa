@@ -566,6 +566,15 @@ def _old_proofs(passphrase: str) -> dict[str, str]:
 # Why an old history file was kept by a delete.
 WRONG, LINK, FOLDER, DAMAGED = "wrong", "link", "folder", "damaged"
 CHANGED = "changed"  # proven at unlock, but the locked re-check before the wipe kept it
+READONLY = "read-only"  # proven, but the file or its folder cannot be changed
+FAILED = "error"  # proven, but something went wrong while wiping or removing it
+# What the delete itself says about a file it kept, in the words of the reasons above.
+_REPORT_REASONS = {
+    vault.CHANGED: CHANGED,
+    vault.READ_ONLY: READONLY,
+    vault.ERROR: FAILED,
+    vault.NOT_PROVEN: WRONG,
+}
 Kept = tuple[Path, str, str]  # the file, one of the four reasons above, and the detail
 
 
@@ -649,6 +658,17 @@ def _kept_text(kept: list[Kept], in_use: Path | None, tried: bool = True) -> str
                 "It was proven to be yours, but it changed or was replaced before it could "
                 "be wiped, so it was left alone. Unlock and delete again, or " + TERMINAL
             )
+        elif reason == READONLY:
+            text += (
+                "It was proven to be yours, but it could not be changed (it is read-only, or "
+                "so is its folder or disk), so it was left alone. Make it writable and delete "
+                "again, or " + TERMINAL
+            )
+        elif reason == FAILED:
+            text += (
+                "It was proven to be yours, but an error stopped the delete, so it was left "
+                "alone and may be partly overwritten. Delete again, or " + TERMINAL
+            )
         elif path == in_use:
             text += (
                 f"{_NOT_OPENED if tried else _NOT_CHECKED}, so it was left alone. To delete "
@@ -727,7 +747,11 @@ def _delete_checked() -> None:
         return
     # Say what the delete really did: a file the locked re-check kept is not "deleted".
     listed = {path for path, _, _ in kept}
-    kept += [(path, CHANGED, "") for path in report.kept if path not in listed]
+    kept += [
+        (path, _REPORT_REASONS.get(report.reasons.get(path, ""), CHANGED), "")
+        for path in report.kept
+        if path not in listed
+    ]
     _forget_unlocked()
     for key in ("saved", "save_problem"):
         state.pop(key, None)
@@ -737,6 +761,12 @@ def _delete_checked() -> None:
         text = vault.DELETE_NOTE
         if also is not None and not partial:
             text += f" The Lisa files in the other default folder, {also}, were deleted too."
+        if report.unwiped:
+            names = ", ".join(str(path) for path in report.unwiped)
+            text += (
+                f" Deleted, but not overwritten first (it is read-only, or the overwrite "
+                f"failed): {names}. Its bytes may still be recoverable from the disk."
+            )
         note = remind.leftover_note()
         text += " " + note if note else ""
         left = vault.remaining_history()
@@ -748,6 +778,8 @@ def _delete_checked() -> None:
             state.delete_message = ("warning", f"{lead}{vault.remaining_text(left)}. {text}")
         elif partial:
             state.delete_message = ("warning", f"Not everything was deleted. {partial}. {text}")
+        elif report.unwiped:
+            state.delete_message = ("warning", f"Deleted, with a caveat. {text}")
         else:
             state.delete_message = ("success", f"Deleted. {text}")
     elif kept:
