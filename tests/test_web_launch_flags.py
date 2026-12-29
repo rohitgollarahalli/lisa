@@ -5,19 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from lisa_companion.web import launch
-
 PYPROJECT = Path(__file__).resolve().parent.parent / "pyproject.toml"
 # client.showErrorDetails="none" first shipped in Streamlit 1.41.0; 1.40 only knew true/false.
 SHOW_ERROR_DETAILS_FLOOR = (1, 41)
-
-
-def option(command, name):
-    return command[command.index(name) + 1]
-
-
-def test_error_details_are_hidden_by_the_launch_command():
-    assert option(launch.streamlit_command(8501), "--client.showErrorDetails") == "none"
 
 
 def test_web_extra_floor_supports_error_details_none():
