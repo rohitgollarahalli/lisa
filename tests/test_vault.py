@@ -240,14 +240,14 @@ def test_delete_overwrites_before_unlinking(made, vdir, monkeypatch):
     path = vdir / "history.lisa"
     original = path.read_bytes()
     seen = {}
-    real_unlink = type(path).unlink
+    real_unlink = os.unlink
 
-    def spy(self, *a, **k):
-        if self == path:
+    def spy(name, *a, **k):  # the delete unlinks by name relative to the open folder
+        if os.fsdecode(name) == path.name:
             seen["content"] = path.read_bytes()
-        return real_unlink(self, *a, **k)
+        return real_unlink(name, *a, **k)
 
-    monkeypatch.setattr(type(path), "unlink", spy)
+    monkeypatch.setattr(os, "unlink", spy)
     vault.delete_vault(vdir)
     assert len(seen["content"]) == len(original) and seen["content"] != original
 
@@ -430,6 +430,7 @@ def test_delete_keeps_directory_not_named_lisa(tmp_path, fast_kdf):
 
 def test_delete_fails_loudly_if_file_is_still_there(made, vdir, monkeypatch):
     monkeypatch.setattr(vault.Path, "unlink", lambda self, missing_ok=False: None)
+    monkeypatch.setattr(os, "unlink", lambda *a, **k: None)  # the dir_fd path
     with pytest.raises(VaultError):
         vault.delete_vault(vdir)
 

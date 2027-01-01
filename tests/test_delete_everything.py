@@ -1,5 +1,6 @@
 """Issue #81: every file Lisa writes is listed on the privacy page and removed by delete."""
 
+import contextlib
 import os
 from pathlib import Path
 
@@ -544,26 +545,243 @@ def test_cli_prints_no_delete_note_when_the_live_history_is_still_there(both_fol
     assert code == 1 and vault.DELETE_NOTE not in out
 
 
-def test_old_history_is_kept_when_told_to_but_temp_and_lock_files_go(both_folders):
+def _proven(*names):
+    """The ``old_history`` argument for files as they are now: ``{name: fingerprint}``."""
+    old = Path(vault.other_default_dir() or "")
+    return {n: vault.file_fingerprint(old / n) for n in names}
+
+
+def test_old_history_not_proven_is_kept_but_temp_and_lock_files_go(both_folders):
     old = both_folders / "moodcheck"
     (old / ".history.mcv.abc.tmp").write_bytes(b"z")
     (old / vault.LOCK_NAME).write_bytes(b"")
-    assert vault.delete_vault(keep_old_history=["history.mcv"]) is True
+    assert vault.delete_vault(old_history={}) is True
     assert not (both_folders / "lisa" / "history.lisa").exists()
     assert sorted(p.name for p in old.iterdir()) == ["history.mcv"]
 
 
-@pytest.mark.parametrize("keep", ["history.lisa", "history.mcv"])
-def test_only_the_named_old_history_file_is_kept(both_folders, keep):
+def test_an_empty_proven_list_deletes_no_old_history_file(both_folders):
     old = both_folders / "moodcheck"
     (old / "history.lisa").write_bytes(b"second")
-    assert vault.delete_vault(keep_old_history=[keep]) is True
-    assert sorted(p.name for p in old.iterdir()) == [keep]
-    assert not (both_folders / "lisa" / "history.lisa").exists()
+    vault.delete_vault(old_history={})
+    assert sorted(p.name for p in old.iterdir()) == ["history.lisa", "history.mcv"]
 
 
-def test_keeping_never_applies_to_the_folder_in_use(both_folders):
-    assert vault.delete_vault(keep_old_history=["history.lisa", "history.mcv"]) is True
+@pytest.mark.parametrize("proven", ["history.lisa", "history.mcv"])
+def test_only_the_proven_old_history_file_is_deleted(both_folders, proven):
+    old = both_folders / "moodcheck"
+    (old / "history.lisa").write_bytes(b"second")
+    assert vault.delete_vault(old_history=_proven(proven)) is True
+    other = ({"history.lisa", "history.mcv"} - {proven}).pop()
+    assert sorted(p.name for p in old.iterdir()) == [other]
+
+
+def test_a_file_that_is_not_on_the_proven_list_is_not_deleted(both_folders):
+    old = both_folders / "moodcheck"
+    (old / "history.lisa").write_bytes(b"appeared after the proof")
+    proof = _proven("history.mcv")
+    assert vault.delete_vault(old_history=proof) is True
+    assert [p.name for p in old.iterdir()] == ["history.lisa"]
+    assert (old / "history.lisa").read_bytes() == b"appeared after the proof"
+
+
+def test_a_file_swapped_after_the_proof_is_not_deleted(both_folders):
+    old = both_folders / "moodcheck"
+    proof = _proven("history.mcv")
+    (old / "history.mcv").write_bytes(b"someone else's history")
+    vault.delete_vault(old_history=proof)
+    assert (old / "history.mcv").read_bytes() == b"someone else's history"
+
+
+def test_a_file_swapped_while_the_delete_runs_is_not_deleted(both_folders, monkeypatch):
+    """The fingerprint is checked again once the folder is locked, right before the wipe."""
+    old = both_folders / "moodcheck"
+    proof = _proven("history.mcv")
+    real = vault._locked
+
+    def swap_after_the_first_check(directory):
+        if directory == old:
+            (old / "history.mcv").write_bytes(b"swapped in")
+        return real(directory)
+
+    monkeypatch.setattr(vault, "_locked", swap_after_the_first_check)
+    vault.delete_vault(old_history=proof)
+    assert (old / "history.mcv").read_bytes() == b"swapped in"
+
+
+def test_a_replaced_file_that_cannot_be_read_is_not_proven(both_folders, monkeypatch):
+    old = both_folders / "moodcheck"
+    proof = _proven("history.mcv")
+    monkeypatch.setattr(vault, "file_fingerprint", lambda path: None)
+    vault.delete_vault(old_history=proof)
+    assert (old / "history.mcv").exists()
+
+
+def test_a_replacement_over_the_size_limit_is_not_proven(both_folders, monkeypatch):
+    old = both_folders / "moodcheck"
+    proof = _proven("history.mcv")
+    (old / "history.mcv").write_bytes(b"x" * 64)
+    monkeypatch.setattr(vault, "MAX_FILE_BYTES", 8, raising=False)
+    vault.delete_vault(old_history=proof)
+    assert (old / "history.mcv").exists()
+
+
+def test_a_path_traversal_name_deletes_nothing_outside_the_old_folder(both_folders):
+    outside = both_folders / "precious.txt"
+    outside.write_bytes(b"keep me")
+    old = both_folders / "moodcheck"
+    fp = vault.file_fingerprint(old / "history.mcv")
+    traversal = {"../precious.txt": "0" * 64, "../lisa/history.lisa": fp, "/etc/passwd": fp}
+    vault.delete_vault(old_history=traversal)
+    assert outside.read_bytes() == b"keep me"
+    assert (old / "history.mcv").exists()  # not named, so not deleted
+
+
+@symlinks
+def test_a_linked_old_history_is_never_followed_or_deleted(both_folders):
+    old = both_folders / "moodcheck"
+    target = both_folders / "target.bin"
+    target.write_bytes(b"not lisa's")
+    (old / "history.lisa").symlink_to(target)
+    fp = vault.file_fingerprint(old / "history.mcv")
+    assert vault.delete_vault(old_history={"history.mcv": fp, "history.lisa": fp}) is True
+    assert target.read_bytes() == b"not lisa's"
+    assert (old / "history.lisa").is_symlink()  # named in the list, still never touched
+    assert not (old / "history.mcv").exists()
+
+
+@symlinks
+def test_a_file_swapped_for_a_link_after_the_proof_is_not_deleted(both_folders):
+    old = both_folders / "moodcheck"
+    proof = _proven("history.mcv")
+    target = both_folders / "target.bin"
+    target.write_bytes(b"not lisa's")
+    (old / "history.mcv").unlink()
+    (old / "history.mcv").symlink_to(target)
+    vault.delete_vault(old_history=proof)
+    assert target.read_bytes() == b"not lisa's"
+    assert (old / "history.mcv").is_symlink()
+
+
+def test_a_file_swapped_after_the_proof_check_but_before_the_wipe_is_kept(
+    both_folders, monkeypatch
+):
+    """The swap happens after the hash was taken from the open file, right before the unlink."""
+    old = both_folders / "moodcheck"
+    proof = _proven("history.mcv")
+    real = vault._still_the_file
+
+    def swap_then_compare(path, info, *args):
+        if path.parent == old:
+            path.unlink()
+            path.write_bytes(b"swapped in after the proof")
+        return real(path, info, *args)
+
+    monkeypatch.setattr(vault, "_still_the_file", swap_then_compare)
+    report = vault.DeleteReport()
+    vault.delete_vault(old_history=proof, report=report)
+    assert (old / "history.mcv").read_bytes() == b"swapped in after the proof"
+    assert old / "history.mcv" in report.kept and old / "history.mcv" not in report.removed
+
+
+def test_the_report_names_what_was_deleted_and_what_the_recheck_kept(both_folders, monkeypatch):
+    old = both_folders / "moodcheck"
+    (old / "history.lisa").write_bytes(b"second")
+    proof = _proven("history.lisa", "history.mcv")
+    real = vault._locked
+
+    def swap_inside_the_lock(directory):
+        if directory == old:
+            (old / "history.mcv").write_bytes(b"changed after the proof")
+        return real(directory)
+
+    monkeypatch.setattr(vault, "_locked", swap_inside_the_lock)
+    report = vault.DeleteReport()
+    assert vault.delete_vault(old_history=proof, report=report) is True
+    assert old / "history.lisa" in report.removed
+    assert report.kept == [old / "history.mcv"]
+    assert (old / "history.mcv").exists() and not (old / "history.lisa").exists()
+
+
+def test_an_old_file_the_proof_does_not_match_is_reported_kept_not_deleted(both_folders):
+    old = both_folders / "moodcheck"
+    report = vault.DeleteReport()
+    assert vault.delete_vault(old_history={"history.mcv": "0" * 64}, report=report) is True
+    assert report.removed == [both_folders / "lisa" / "history.lisa"]
+    assert report.kept == [old / "history.mcv"]
+    assert (old / "history.mcv").exists()
+
+
+@symlinks
+def test_an_odd_lock_entry_recheck_catches_a_swap_after_the_first_check(both_folders, monkeypatch):
+    old = both_folders / "moodcheck"
+    proof = _proven("history.mcv")
+    target = both_folders / "lock-target"
+    target.write_bytes(b"")
+    (old / vault.LOCK_NAME).symlink_to(target)
+    real = vault._delete_owned
+
+    def swap_first(present, stale, problems, **kw):
+        if present and present[0].parent == old:
+            (old / "history.mcv").write_bytes(b"swapped in")
+        return real(present, stale, problems, **kw)
+
+    monkeypatch.setattr(vault, "_delete_owned", swap_first)
+    with contextlib.suppress(vault.VaultError):
+        vault.delete_vault(old_history=proof)
+    assert (old / "history.mcv").read_bytes() == b"swapped in"
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs fifos")
+@pytest.mark.parametrize("proven", [True, False])
+def test_a_fifo_in_place_of_the_history_does_not_hang_and_is_kept(both_folders, proven):
+    import subprocess
+    import sys
+    import textwrap
+
+    old = both_folders / "moodcheck"
+    (old / "history.mcv").unlink()
+    os.mkfifo(old / "history.mcv")
+    code = textwrap.dedent(
+        f"""
+        from lisa_companion import vault
+        try:
+            vault.delete_vault(old_history={{"history.mcv": "0" * 64}} if {proven} else None)
+        except vault.VaultError:
+            pass
+        """
+    )
+    env = {**os.environ, "XDG_DATA_HOME": str(both_folders)}
+    run = subprocess.run([sys.executable, "-c", code], env=env, timeout=2, check=False)
+    assert run.returncode == 0
+    import stat
+
+    assert stat.S_ISFIFO((old / "history.mcv").lstat().st_mode)
+
+
+@pytest.mark.skipif(not hasattr(os, "link"), reason="needs hard links")
+def test_a_proven_file_with_another_hard_link_is_kept_and_the_other_name_is_untouched(
+    both_folders,
+):
+    old = both_folders / "moodcheck"
+    outside = both_folders / "outside-copy"
+    os.link(old / "history.mcv", outside)
+    before = outside.read_bytes()
+    proof = _proven("history.mcv")
+    report = vault.DeleteReport()
+    vault.delete_vault(old_history=proof, report=report)
+    assert outside.read_bytes() == before
+    assert (old / "history.mcv").read_bytes() == before
+    assert report.kept == [old / "history.mcv"]
+
+
+def test_with_no_list_given_both_folders_are_emptied_as_before(both_folders):
+    assert vault.delete_vault() is True
+    assert not (both_folders / "moodcheck" / "history.mcv").exists()
+
+
+def test_a_proven_list_never_applies_to_the_folder_in_use(both_folders):
+    assert vault.delete_vault(old_history={}) is True
     assert not (both_folders / "lisa" / "history.lisa").exists()
     assert (both_folders / "moodcheck" / "history.mcv").exists()
 
@@ -844,3 +1062,249 @@ def test_swap_between_stat_and_open_is_refused(tmp_path, monkeypatch):
     with pytest.raises(vault.VaultError, match="changed while deleting"):
         vault._wipe_and_unlink(victim)
     assert outside.read_text() == "keep me"
+
+
+# --- round 2 of the review of #120 -------------------------------------------------------
+
+import errno  # noqa: E402
+import hashlib  # noqa: E402
+
+
+def _handle_path(monkeypatch):
+    """Let the early filter pass everything, so only the checks on the open handle remain."""
+    monkeypatch.setattr(vault, "_not_proven", lambda *a, **k: set())
+
+
+def _proof(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+@symlinks
+def test_a_folder_swapped_for_a_link_just_before_the_wipe_is_not_followed(
+    both_folders, monkeypatch
+):
+    """The breaker's scenario: the folder passes every check, then becomes a link to a place
+    with a file of the same bytes right before the wipe."""
+    old = both_folders / "moodcheck"
+    outside = both_folders / "outside"
+    outside.mkdir(mode=0o700)
+    (outside / "history.mcv").write_bytes(b"y")  # same bytes: same fingerprint
+    proof = _proven("history.mcv")
+    real = vault._wipe_proven
+
+    def swap_then_wipe(path, fingerprint, *args):
+        if path.parent == old:
+            os.rename(old, both_folders / "moved")
+            os.symlink(outside, old)
+        return real(path, fingerprint, *args)
+
+    monkeypatch.setattr(vault, "_wipe_proven", swap_then_wipe)
+    with contextlib.suppress(vault.VaultError):
+        vault.delete_vault(old_history=proof)
+    assert (outside / "history.mcv").read_bytes() == b"y"
+
+
+@symlinks
+def test_a_folder_swapped_for_a_link_after_it_was_opened_is_not_followed(both_folders, monkeypatch):
+    old = both_folders / "moodcheck"
+    outside = both_folders / "outside"
+    outside.mkdir(mode=0o700)
+    (outside / "history.mcv").write_bytes(b"y")
+    (outside / ".history.mcv.abc.tmp").write_bytes(b"t")
+    (old / ".history.mcv.abc.tmp").write_bytes(b"t")
+    proof = _proven("history.mcv")
+    real = vault._locked
+
+    def swap_inside(directory):
+        if directory == old:
+            os.rename(old, both_folders / "moved")
+            os.symlink(outside, old)
+        return real(directory)
+
+    monkeypatch.setattr(vault, "_locked", swap_inside)
+    with contextlib.suppress(vault.VaultError):
+        vault.delete_vault(old_history=proof)
+    assert (outside / "history.mcv").read_bytes() == b"y"
+    assert (outside / ".history.mcv.abc.tmp").read_bytes() == b"t"
+    assert not (both_folders / "moved" / "history.mcv").exists()  # the real one went
+
+
+def test_without_dir_fd_support_the_delete_still_works_by_path(both_folders, monkeypatch):
+    monkeypatch.setattr(vault, "_DIR_FD", False)
+    old = both_folders / "moodcheck"
+    (old / ".history.mcv.abc.tmp").write_bytes(b"t")
+    report = vault.DeleteReport()
+    assert vault.delete_vault(old_history=_proven("history.mcv"), report=report) is True
+    assert not (old / "history.mcv").exists() and not (old / ".history.mcv.abc.tmp").exists()
+    assert old / "history.mcv" in report.removed and report.unwiped == []
+
+
+def _read_only_file_system(monkeypatch, *, unlink_fails):
+    """Opening a history file for writing fails with EROFS; optionally so does unlinking it."""
+    real_open, real_unlink = os.open, os.unlink
+
+    def no_write(path, flags, *a, **k):
+        if flags & (os.O_RDWR | os.O_WRONLY) and "history.mcv" in os.fsdecode(path):
+            raise OSError(errno.EROFS, "Read-only file system")
+        return real_open(path, flags, *a, **k)
+
+    def no_unlink(path, *a, **k):
+        if unlink_fails and "history.mcv" in os.fsdecode(path):
+            raise OSError(errno.EROFS, "Read-only file system")
+        return real_unlink(path, *a, **k)
+
+    monkeypatch.setattr(os, "open", no_write)
+    monkeypatch.setattr(os, "unlink", no_unlink)
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root can write")
+def test_a_read_only_history_file_is_removed_and_reported_as_not_wiped(both_folders):
+    old = both_folders / "moodcheck"
+    (old / "history.mcv").chmod(0o400)
+    proof = _proven("history.mcv")
+    report = vault.DeleteReport()
+    assert vault.delete_vault(old_history=proof, report=report) is True
+    assert not (old / "history.mcv").exists()
+    assert report.unwiped == [old / "history.mcv"] and old / "history.mcv" in report.removed
+    assert report.kept == []
+
+
+def test_a_file_that_cannot_be_opened_for_writing_is_removed_but_reported_not_wiped(
+    both_folders, monkeypatch
+):
+    old = both_folders / "moodcheck"
+    proof = _proven("history.mcv")
+    _read_only_file_system(monkeypatch, unlink_fails=False)
+    report = vault.DeleteReport()
+    vault.delete_vault(old_history=proof, report=report)
+    assert not (old / "history.mcv").exists()
+    assert report.unwiped == [old / "history.mcv"] and report.kept == []
+
+
+def test_a_read_only_file_system_keeps_the_file_with_the_read_only_reason(
+    both_folders, monkeypatch
+):
+    old = both_folders / "moodcheck"
+    proof = _proven("history.mcv")
+    _read_only_file_system(monkeypatch, unlink_fails=True)
+    report = vault.DeleteReport()
+    with contextlib.suppress(vault.VaultError):
+        vault.delete_vault(old_history=proof, report=report)
+    assert (old / "history.mcv").read_bytes() == b"y"
+    assert report.kept == [old / "history.mcv"]
+    assert report.reasons == {old / "history.mcv": vault.READ_ONLY}
+
+
+def test_kept_files_carry_the_reason_they_were_kept(both_folders):
+    old = both_folders / "moodcheck"
+    (old / "history.lisa").write_bytes(b"not listed")
+    report = vault.DeleteReport()
+    vault.delete_vault(old_history={"history.mcv": "0" * 64}, report=report)
+    assert report.reasons == {
+        old / "history.mcv": vault.CHANGED,  # listed, but the bytes differ
+        old / "history.lisa": vault.NOT_PROVEN,  # not listed
+    }
+
+
+def test_a_swap_between_open_and_the_pre_wipe_check_leaves_the_old_file_unwiped(
+    both_folders, monkeypatch
+):
+    """Guard: the check right before the wipe. Without it the file is overwritten although
+    the name no longer points at it."""
+    old = both_folders / "moodcheck"
+    _handle_path(monkeypatch)
+    proof = {"history.mcv": _proof(b"y")}
+    real = hashlib.sha256
+
+    def swap_after_hashing(data=b""):
+        digest = real(data)
+        if data == b"y":
+            os.rename(old / "history.mcv", old / "moved")
+            (old / "history.mcv").write_bytes(b"someone else's")
+        return digest
+
+    monkeypatch.setattr(vault.hashlib, "sha256", swap_after_hashing)
+    report = vault.DeleteReport()
+    vault.delete_vault(old_history=proof, report=report)
+    monkeypatch.setattr(vault.hashlib, "sha256", real)
+    assert (old / "moved").read_bytes() == b"y"  # not overwritten
+    assert (old / "history.mcv").read_bytes() == b"someone else's"
+    assert report.reasons == {old / "history.mcv": vault.CHANGED}
+
+
+def test_a_swap_after_the_wipe_does_not_unlink_the_new_file(both_folders, monkeypatch):
+    """Guard: the check after the wipe. Without it the name is unlinked whatever it is now."""
+    old = both_folders / "moodcheck"
+    _handle_path(monkeypatch)
+    real = os.fsync
+    armed = []
+
+    def swap_during_fsync(fd):
+        if not armed:
+            armed.append(1)
+            os.rename(old / "history.mcv", old / "moved")
+            (old / "history.mcv").write_bytes(b"someone else's")
+        return real(fd)
+
+    monkeypatch.setattr(os, "fsync", swap_during_fsync)
+    report = vault.DeleteReport()
+    vault.delete_vault(old_history={"history.mcv": _proof(b"y")}, report=report)
+    assert (old / "history.mcv").read_bytes() == b"someone else's"
+    assert old / "history.mcv" in report.kept and report.reasons[old / "history.mcv"] == (
+        vault.CHANGED
+    )
+
+
+def test_a_file_over_the_size_limit_is_not_wiped_even_if_the_hash_matches(
+    both_folders, monkeypatch
+):
+    """Guard: the size cap on the open handle (the early filter is out of the way here)."""
+    old = both_folders / "moodcheck"
+    data = b"x" * 64
+    (old / "history.mcv").write_bytes(data)
+    _handle_path(monkeypatch)
+    monkeypatch.setattr(vault, "MAX_FILE_BYTES", 8)
+    report = vault.DeleteReport()
+    vault.delete_vault(old_history={"history.mcv": _proof(data)}, report=report)
+    assert (old / "history.mcv").read_bytes() == data
+    assert report.reasons == {old / "history.mcv": vault.NOT_PROVEN}
+
+
+def _failing_write(monkeypatch):
+    def full(fd, data):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(os, "write", full)
+
+
+def test_a_write_error_mid_wipe_removes_the_file_and_says_it_was_not_wiped(
+    both_folders, monkeypatch
+):
+    old = both_folders / "moodcheck"
+    proof = _proven("history.mcv")
+    _failing_write(monkeypatch)
+    report = vault.DeleteReport()
+    assert vault.delete_vault(old_history=proof, report=report) is True
+    assert not (old / "history.mcv").exists()
+    assert report.unwiped == [old / "history.mcv"] and old / "history.mcv" in report.removed
+
+
+def test_a_write_error_and_a_failing_unlink_keeps_the_file_with_the_error_reason(
+    both_folders, monkeypatch
+):
+    old = both_folders / "moodcheck"
+    proof = _proven("history.mcv")
+    _failing_write(monkeypatch)
+    real_unlink = os.unlink
+
+    def no_unlink(path, *a, **k):
+        if "history.mcv" in os.fsdecode(path):
+            raise OSError(errno.EIO, "Input/output error")
+        return real_unlink(path, *a, **k)
+
+    monkeypatch.setattr(os, "unlink", no_unlink)
+    report = vault.DeleteReport()
+    with contextlib.suppress(vault.VaultError):
+        vault.delete_vault(old_history=proof, report=report)
+    assert report.kept == [old / "history.mcv"]
+    assert report.reasons == {old / "history.mcv": vault.ERROR}

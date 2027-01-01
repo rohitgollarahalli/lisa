@@ -2,6 +2,7 @@
 
 import inspect
 import os
+from pathlib import Path
 
 import pytest
 
@@ -756,6 +757,43 @@ def test_unlock_keeps_the_result_of_the_check_and_not_the_passphrase(
             assert PASSPHRASE.encode() not in path.read_bytes()
 
 
+def test_a_failing_old_folder_check_does_not_leave_the_vault_unlocked(
+    fast_kdf, tmp_path, monkeypatch
+):
+    """The check runs before the vault is stored, so a crash cannot leave it open with no proofs."""
+    _default_location(tmp_path, monkeypatch)
+    make_history(fast_kdf, tmp_path / "lisa")
+    _old_history(fast_kdf, tmp_path, PASSPHRASE)
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(vault, "passphrase_proof", boom)
+    at = start("History")
+    at.text_input[0].set_value(PASSPHRASE)
+    button(at, "Unlock").click().run()
+    assert "vault" not in at.session_state and "old_proven" not in at.session_state
+
+
+def test_a_history_created_in_this_session_says_no_passphrase_was_checked(
+    fast_kdf, tmp_path, monkeypatch
+):
+    """Nothing was proven for the old file, and none was typed: do not say the passphrases
+    you gave failed to open it."""
+    _default_location(tmp_path, monkeypatch)
+    make_history(fast_kdf, tmp_path / "lisa")
+    _old_history(fast_kdf, tmp_path, OLD_PASSPHRASE)
+    at = start("History")
+    unlock(at)
+    del at.session_state["old_proven"]  # as for a history created after this page loaded
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    texts = [unescape(w.value) for w in at.warning]
+    assert any("No passphrase was checked against it" in t for t in texts)
+    assert not any("None of the passphrases you gave" in t for t in texts)
+    assert (tmp_path / "moodcheck" / "history.mcv").exists()
+
+
 def test_lock_forgets_everything_unlocking_learned(fast_kdf, tmp_path, monkeypatch):
     at = _unlock_with_same_passphrase_old(fast_kdf, tmp_path, monkeypatch)
     button(at, "Lock").click().run()
@@ -858,6 +896,138 @@ def test_each_old_history_file_needs_its_own_proof(same, fast_kdf, tmp_path, mon
     assert any(("Lisa now uses it" in t) == uses for t in texts)
     # the delete itself forgets the proof, also when a history is still there to show
     assert _locked_and_forgotten(at)
+
+
+@pytest.mark.parametrize("swapped", ["history.lisa", "history.mcv"])
+def test_with_both_old_files_proven_only_the_unchanged_one_goes(
+    swapped, fast_kdf, tmp_path, monkeypatch
+):
+    """Proofs are kept per file: swapping one of two proven files must not spare or doom
+    the other. A guard: the pre-lock check alone would also pass it."""
+    _default_location(tmp_path, monkeypatch)
+    make_history(fast_kdf, tmp_path / "lisa")
+    old = tmp_path / "moodcheck"
+    for _ in range(2):  # two files, one passphrase, different bytes
+        vault.Vault.create(PASSPHRASE, old, fast_kdf).add(MEASURES["phq9"].score([1] * 9, 0))
+        if not (old / "held").exists():
+            (old / "history.lisa").rename(old / "held")
+    (old / "held").rename(old / "history.mcv")
+    at = start("History")
+    unlock(at)
+    assert sorted(Path(k).name for k in at.session_state["old_proven"]) == [
+        "history.lisa",
+        "history.mcv",
+    ]
+    (old / swapped).write_bytes(b"another history, swapped in after unlock")
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    assert not at.exception
+    assert (old / swapped).read_bytes() == b"another history, swapped in after unlock"
+    other = ({"history.lisa", "history.mcv"} - {swapped}).pop()
+    assert not (old / other).exists()
+
+
+def test_an_old_history_file_that_appears_after_unlock_is_not_deleted(
+    fast_kdf, tmp_path, monkeypatch
+):
+    """A guard: the old keep-list code also spared a file that appeared after unlock only by
+    luck of the names; here it is the proven list that decides."""
+    _default_location(tmp_path, monkeypatch)
+    make_history(fast_kdf, tmp_path / "lisa")
+    old = tmp_path / "moodcheck"
+    vault.Vault.create(PASSPHRASE, old, fast_kdf).add(MEASURES["phq9"].score([1] * 9, 0))
+    (old / "history.lisa").rename(old / "history.mcv")
+    at = start("History")
+    unlock(at)
+    (old / "history.lisa").write_bytes(b"appeared after the unlock-time proof")
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    assert not at.exception
+    assert not (old / "history.mcv").exists()
+    assert (old / "history.lisa").read_bytes() == b"appeared after the unlock-time proof"
+
+
+def test_a_file_the_locked_recheck_keeps_is_not_reported_as_deleted(
+    fast_kdf, tmp_path, monkeypatch
+):
+    _default_location(tmp_path, monkeypatch)
+    make_history(fast_kdf, tmp_path / "lisa")
+    old = tmp_path / "moodcheck"
+    vault.Vault.create(PASSPHRASE, old, fast_kdf).add(MEASURES["phq9"].score([1] * 9, 0))
+    (old / "history.lisa").rename(old / "history.mcv")
+    at = start("History")
+    unlock(at)
+    real = vault._locked
+
+    def swap_inside(directory):
+        if directory == old:
+            (old / "history.mcv").write_bytes(b"swapped in after the proof")
+        return real(directory)
+
+    monkeypatch.setattr(vault, "_locked", swap_inside)
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    assert not at.exception
+    assert (old / "history.mcv").read_bytes() == b"swapped in after the proof"
+    assert not at.success
+    texts = [unescape(w.value) for w in at.warning]
+    assert any(str(old / "history.mcv") in t and "left alone" in t for t in texts)
+
+
+def _old_file_cannot_be_written(monkeypatch, *, unlink_fails):
+    """Like a read-only disk: the old history opens for reading only; optionally it also
+    cannot be unlinked."""
+    import errno
+
+    real_open, real_unlink = os.open, os.unlink
+
+    def no_write(path, flags, *a, **k):
+        if flags & (os.O_RDWR | os.O_WRONLY) and "history.mcv" in os.fsdecode(path):
+            raise OSError(errno.EROFS, "Read-only file system")
+        return real_open(path, flags, *a, **k)
+
+    def no_unlink(path, *a, **k):
+        if unlink_fails and "history.mcv" in os.fsdecode(path):
+            raise OSError(errno.EROFS, "Read-only file system")
+        return real_unlink(path, *a, **k)
+
+    monkeypatch.setattr(os, "open", no_write)
+    monkeypatch.setattr(os, "unlink", no_unlink)
+
+
+def _delete_readonly_old(fast_kdf, tmp_path, monkeypatch, *, unlink_fails):
+    _default_location(tmp_path, monkeypatch)
+    make_history(fast_kdf, tmp_path / "lisa")
+    old = tmp_path / "moodcheck"
+    vault.Vault.create(PASSPHRASE, old, fast_kdf).add(MEASURES["phq9"].score([1] * 9, 0))
+    (old / "history.lisa").rename(old / "history.mcv")
+    at = start("History")
+    unlock(at)
+    _old_file_cannot_be_written(monkeypatch, unlink_fails=unlink_fails)
+    at.text_input(key="delete-confirm").set_value("DELETE")
+    button(at, "Delete my history").click().run()
+    assert not at.exception
+    return at, old
+
+
+def test_a_read_only_old_history_is_deleted_and_the_page_says_it_was_not_overwritten(
+    fast_kdf, tmp_path, monkeypatch
+):
+    at, old = _delete_readonly_old(fast_kdf, tmp_path, monkeypatch, unlink_fails=False)
+    assert not (old / "history.mcv").exists()
+    texts = _all_messages(at)
+    assert any("not overwritten first" in t and str(old / "history.mcv") in t for t in texts)
+    assert not at.success and not any("Deleted. " in t for t in texts)
+
+
+def test_a_read_only_old_history_that_cannot_be_removed_says_so_not_that_it_changed(
+    fast_kdf, tmp_path, monkeypatch
+):
+    at, old = _delete_readonly_old(fast_kdf, tmp_path, monkeypatch, unlink_fails=True)
+    assert (old / "history.mcv").exists()
+    texts = [unescape(w.value) for w in at.warning]
+    assert any(str(old / "history.mcv") in t and "could not be changed" in t for t in texts)
+    assert not any("changed or was replaced" in t for t in _all_messages(at))
 
 
 def test_both_old_history_files_go_when_each_passphrase_is_given(fast_kdf, tmp_path, monkeypatch):

@@ -565,50 +565,73 @@ def _old_proofs(passphrase: str) -> dict[str, str]:
 
 # Why an old history file was kept by a delete.
 WRONG, LINK, FOLDER, DAMAGED = "wrong", "link", "folder", "damaged"
+CHANGED = "changed"  # proven at unlock, but the locked re-check before the wipe kept it
+READONLY = "read-only"  # proven, but the file or its folder cannot be changed
+FAILED = "error"  # proven, but something went wrong while wiping or removing it
+# What the delete itself says about a file it kept, in the words of the reasons above.
+_REPORT_REASONS = {
+    vault.CHANGED: CHANGED,
+    vault.READ_ONLY: READONLY,
+    vault.ERROR: FAILED,
+    vault.NOT_PROVEN: WRONG,
+}
 Kept = tuple[Path, str, str]  # the file, one of the four reasons above, and the detail
 
 
-def _why_kept(path: Path, proofs: dict[str, str], passphrases: list[str]) -> tuple[str, str]:
-    """``("", "")`` when this old history file is proven to be the user's: it opened at
-    unlock and has not changed since, or a passphrase typed now opens it. Otherwise why not.
+def _why_kept(path: Path, proofs: dict[str, str], passphrases: list[str]) -> tuple[str, str, str]:
+    """``("", "", fingerprint)`` when this old history file is proven to be the user's: it
+    opened at unlock and has not changed since, or a passphrase typed now opens it. Otherwise
+    ``(reason, detail, "")``. The fingerprint is what ``delete_vault`` re-checks before it
+    deletes the file.
     """
     if path.is_symlink():
-        return LINK, ""
+        return LINK, "", ""
     proof = proofs.get(str(path))
     if proof is not None and vault.file_fingerprint(path) == proof:
-        return "", ""
+        return "", "", proof
     try:
         vault.check_history_file(path)  # with no passphrase to try, still tell damage apart
         for passphrase in passphrases:
             if not passphrase:
                 continue
             try:
-                vault.passphrase_proof(path, passphrase)
+                fingerprint = vault.passphrase_proof(path, passphrase)
             except vault.WrongPassphraseError:
                 continue
-            return "", ""
+            return "", "", fingerprint
     except vault.VaultLocationError as exc:
-        return FOLDER, str(exc)
+        return FOLDER, str(exc), ""
     except (vault.VaultError, OSError) as exc:
-        return DAMAGED, str(exc) or "it cannot be opened"
-    return WRONG, ""
+        return DAMAGED, str(exc) or "it cannot be opened", ""
+    return WRONG, "", ""
 
 
-def _unproven(folder: Path, proofs: dict[str, str], passphrases: list[str]) -> list[Kept]:
-    """The history files in the old ``folder`` that a delete must leave alone. Both file
-    names are checked one by one: proof for one says nothing about the other."""
+def _unproven(
+    folder: Path, proofs: dict[str, str], passphrases: list[str]
+) -> tuple[list[Kept], dict[str, str]]:
+    """The history files in the old ``folder`` that a delete must leave alone, and the proven
+    ones as ``{name: fingerprint}``: the only old files the delete is told it may remove.
+    Both file names are checked one by one: proof for one says nothing about the other."""
     kept: list[Kept] = []
+    proven: dict[str, str] = {}
     for path in vault.history_files(folder):
-        reason, detail = _why_kept(path, proofs, passphrases)
+        reason, detail, fingerprint = _why_kept(path, proofs, passphrases)
         if reason:
             kept.append((path, reason, detail))
-    return kept
+        else:
+            proven[path.name] = fingerprint
+    return kept, proven
 
 
 TERMINAL = "run `lisa history delete` in a terminal: that needs no passphrase."
 
 
-def _kept_text(kept: list[Kept], in_use: Path | None) -> str:
+_NOT_OPENED = "None of the passphrases you gave opens it"
+# A history created in this session was never compared with the old folder's files.
+_NOT_CHECKED = "No passphrase was checked against it"
+
+
+def _kept_text(kept: list[Kept], in_use: Path | None, tried: bool = True) -> str:
     """What to say when the other default folder still holds a history after a delete."""
     parts = []
     for path, reason, detail in kept:
@@ -630,14 +653,30 @@ def _kept_text(kept: list[Kept], in_use: Path | None) -> str:
                 f"Lisa cannot open that file ({detail}), so no passphrase can show it is "
                 "yours and this page cannot delete it. To remove it, " + TERMINAL
             )
+        elif reason == CHANGED:
+            text += (
+                "It was proven to be yours, but it changed or was replaced before it could "
+                "be wiped, so it was left alone. Unlock and delete again, or " + TERMINAL
+            )
+        elif reason == READONLY:
+            text += (
+                "It was proven to be yours, but it could not be changed (it is read-only, or "
+                "so is its folder or disk), so it was left alone. Make it writable and delete "
+                "again, or " + TERMINAL
+            )
+        elif reason == FAILED:
+            text += (
+                "It was proven to be yours, but an error stopped the delete, so it was left "
+                "alone and may be partly overwritten. Delete again, or " + TERMINAL
+            )
         elif path == in_use:
             text += (
-                "None of the passphrases you gave opens it, so it was left alone. To delete "
+                f"{_NOT_OPENED if tried else _NOT_CHECKED}, so it was left alone. To delete "
                 "it too, type its passphrase and delete again, or " + TERMINAL
             )
         else:
             text += (
-                "None of the passphrases you gave opens it, so it was left alone. To delete "
+                f"{_NOT_OPENED if tried else _NOT_CHECKED}, so it was left alone. To delete "
                 "it too, " + TERMINAL
             )
         parts.append(text)
@@ -661,6 +700,9 @@ def _delete_checked() -> None:
         state.delete_message = ("error", f"Not deleted. Type {DELETE_WORD} exactly to confirm.")
         return
     kept: list[Kept] = []
+    proven: dict[str, str] = {}
+    tried = True
+    report = vault.DeleteReport()
     try:
         opened = state.get("vault")
         if opened is not None:
@@ -681,10 +723,11 @@ def _delete_checked() -> None:
         old = _old_history_folder()
         if old is not None:
             typed_now = [str(state.get(key) or "") for key in ("delete-pass", "delete-old-pass")]
-            kept = _unproven(old, dict(state.get("old_proven") or {}), typed_now)
+            tried = "old_proven" in state or any(typed_now)
+            kept, proven = _unproven(old, dict(state.get("old_proven") or {}), typed_now)
         also = _other_folder_with_files() if not kept else None
-        keep = [path.name for path, _, _ in kept]
-        deleted, partial = vault.delete_vault(keep_old_history=keep), ""
+        # Only the proven names go: a file that appears or changes after this is kept.
+        deleted, partial = vault.delete_vault(old_history=proven, report=report), ""
     except vault.WrongPassphraseError as exc:
         state.delete_message = ("error", f"{exc}. Not deleted. Your history was not changed.")
         return
@@ -702,6 +745,13 @@ def _delete_checked() -> None:
         if state.get("vault") is not None:
             state.delete_message = ("error", f"{_relock(exc)} Not deleted.")
         return
+    # Say what the delete really did: a file the locked re-check kept is not "deleted".
+    listed = {path for path, _, _ in kept}
+    kept += [
+        (path, _REPORT_REASONS.get(report.reasons.get(path, ""), CHANGED), "")
+        for path in report.kept
+        if path not in listed
+    ]
     _forget_unlocked()
     for key in ("saved", "save_problem"):
         state.pop(key, None)
@@ -711,19 +761,29 @@ def _delete_checked() -> None:
         text = vault.DELETE_NOTE
         if also is not None and not partial:
             text += f" The Lisa files in the other default folder, {also}, were deleted too."
+        if report.unwiped:
+            names = ", ".join(str(path) for path in report.unwiped)
+            text += (
+                f" Deleted, but not overwritten first (it is read-only, or the overwrite "
+                f"failed): {names}. Its bytes may still be recoverable from the disk."
+            )
         note = remind.leftover_note()
         text += " " + note if note else ""
         left = vault.remaining_history()
         if kept:
             lead = f"{partial}. " if partial else "Your history in use was deleted. "
-            state.delete_message = ("warning", f"{lead}{_kept_text(kept, left)} {text}")
+            state.delete_message = ("warning", f"{lead}{_kept_text(kept, left, tried)} {text}")
         elif left is not None:
             lead = f"{partial}. " if partial else "Your history in use was deleted. "
             state.delete_message = ("warning", f"{lead}{vault.remaining_text(left)}. {text}")
         elif partial:
             state.delete_message = ("warning", f"Not everything was deleted. {partial}. {text}")
+        elif report.unwiped:
+            state.delete_message = ("warning", f"Deleted, with a caveat. {text}")
         else:
             state.delete_message = ("success", f"Deleted. {text}")
+    elif kept:
+        state.delete_message = ("warning", _kept_text(kept, vault.remaining_history(), tried))
     else:
         note = remind.leftover_note()
         state.delete_message = (
@@ -817,9 +877,13 @@ def history_page(country: str) -> None:
             submitted = st.form_submit_button("Unlock")
         if submitted:
             try:
-                state.vault = vault.Vault.open(passphrase)
+                opened_now = vault.Vault.open(passphrase)
                 # Checked now, while the passphrase is in hand; only the result is kept.
-                state.old_proven = _old_proofs(passphrase)
+                # Before the vault is stored, so a failure here cannot leave it unlocked
+                # with no proofs.
+                proofs = _old_proofs(passphrase)
+                state.vault = opened_now
+                state.old_proven = proofs
             except vault.WrongPassphraseError as exc:
                 st.error(f"{exc}. Try again.")
             except vault.VaultError as exc:
