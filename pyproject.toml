@@ -23,7 +23,9 @@ dependencies = [
   "joblib>=1.3",
   "cryptography>=44",
 ]
-optional-dependencies.web = ["streamlit>=1.40"]
+# 1.41 is the floor: client.showErrorDetails="none" (generic errors, no tracebacks) arrived in 1.41.0.
+# On 1.40 the option is a true/false setting, so Streamlit rejects "none" and `lisa web` won't start.
+optional-dependencies.web = ["streamlit>=1.41"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Environment :: Console",
