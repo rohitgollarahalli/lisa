@@ -245,7 +245,6 @@ def test_ordinary_punctuation_between_letters_stays_quiet(text):
 # A "-" or "_" between two words now reads like a space, so a line the screen already flags
 # with a space is flagged with the hyphen too. The screen leans towards asking once too often.
 ACCEPTED_FALSE_POSITIVES_100 = [
-    "I'm dead-tired",
     "I am a die-hard fan",
     "i am dead-serious",
     "i am dead_serious",
