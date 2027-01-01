@@ -24,7 +24,7 @@ dependencies = [
   "cryptography>=44",
 ]
 # 1.41 is the floor: client.showErrorDetails="none" (generic errors, no tracebacks) arrived in 1.41.0.
-# On 1.40 the option is a bool and `lisa web` refuses to start ("'none' is not a valid boolean").
+# On 1.40 the option is a true/false setting, so Streamlit rejects "none" and `lisa web` won't start.
 optional-dependencies.web = ["streamlit>=1.41"]
 classifiers = [
   "Development Status :: 4 - Beta",
